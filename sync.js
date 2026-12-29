@@ -2,7 +2,7 @@
 // Cada servicio y cada tanqueo es un documento aparte, para que dos dispositivos no se pisen.
 const Sync = (() => {
   const ONE = ['odo', 'use', 'imp', 'gas', 'cal', 'chat'];
-  const j = JSON.stringify, MAPS = ['log', 'rep'], tracked = k => ONE.includes(k) || MAPS.includes(k) || k === 'fills';
+  const j = JSON.stringify, MAPS = ['log', 'rep', 'esc'], tracked = k => ONE.includes(k) || MAPS.includes(k) || k === 'fills';
 
   function split(store) {
     const o = {};

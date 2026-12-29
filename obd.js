@@ -123,20 +123,28 @@ const OBD = (() => {
       if (!m || m.length < 4 || !m[3]) { this.bad[k] = (this.bad[k] || 0) + 1; return null; }
       this.bad[k] = 0; return g.f(m[3]);
     }
-    async scan() {
-      await this.to('7DF');
+    // paso(i, estado, texto) avisa qué se está leyendo; keys: señales para la foto de valores.
+    async scan(paso = () => {}, keys = []) {
+      const MOD = {'7E8':'motor', '7E9':'motor 2', '7EA':'transmisión'}, mods = new Set(), step = async (i, f, txt) => { paso(i, 'leyendo'); try { const r = await f(); paso(i, 'listo', txt(r)); return r; } catch (e) { paso(i, 'error', e.message); throw e; } };
+      const lista = L => L.length ? [...new Set(L.map(x => x.code))].join(', ') : 'ninguno';
       const get = async (c, sid) => {
         const r = await this.cmd(c, 8000);
         if (/NO ?DATA/i.test(r)) return [];
-        const f = frames(r);
-        if (!Object.values(f).flat().some(m => m[0] === sid)) throw Error('Lectura incompleta de códigos (' + c + '). Repite el escaneo.');
+        const f = frames(r), ids = Object.keys(f).filter(id => f[id].some(m => m[0] === sid));
+        if (!ids.length) throw Error('Lectura incompleta de códigos (' + c + '). Repite el escaneo.');
+        ids.forEach(id => mods.add(MOD[id] || 'módulo ' + id));
         return dtcs(r, sid);
       };
-      const stored = await get('03', 0x43), pending = await get('07', 0x47), permanent = await get('0A', 0x4A);
-      const ready = readiness(await this.cmd('0101'));
-      const vm = (frames(await this.cmd('0902', 8000))['7E8'] || []).find(x => x[0] === 0x49 && x[1] === 2);
-      const vin = vm ? String.fromCharCode(...vm.slice(3)).replace(/[^A-Z0-9]/g, '') : '';
-      return {stored, pending, permanent, ready, vin};
+      const stored = await step(0, async () => { await this.to('7DF'); return get('03', 0x43); }, lista), pending = await step(1, () => get('07', 0x47), lista), permanent = await step(2, () => get('0A', 0x4A), lista);
+      const ready = await step(3, async () => readiness(await this.cmd('0101')), r => r ? `Check Engine ${r.mil ? 'encendida' : 'apagada'}, ${r.tests.filter(t => t.ok).length} de ${r.tests.length} pruebas completas` : 'sin respuesta');
+      const vin = await step(4, async () => { const vm = (frames(await this.cmd('0902', 8000))['7E8'] || []).find(x => x[0] === 0x49 && x[1] === 2); return vm ? String.fromCharCode(...vm.slice(3)).replace(/[^A-Z0-9]/g, '') : ''; }, v => v ? 'leído' : 'sin respuesta');
+      const v = {}, use = keys.filter(k => this.has(k)); let n = 0;
+      for (const k of use) {
+        paso(5, 'leyendo', `${(PIDS[k] || GM[k]).name}, ${++n} de ${use.length}`);
+        try { const x = await this.read(k); if (x != null && Number.isFinite(x)) v[k] = +x.toFixed(2); } catch (e) { if (this.closed) { paso(5, 'error', e.message); throw e; } }
+      }
+      if (keys.length) paso(5, 'listo', `${Object.keys(v).length} valores`);
+      return {stored, pending, permanent, ready, vin, vals:v, mods:[...mods]};
     }
     async clear() { await this.to('7DF'); const r = await this.cmd('04', 8000); return Object.values(frames(r)).flat().some(m => m[0] === 0x44); }
   }

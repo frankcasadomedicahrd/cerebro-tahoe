@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8">
 <title>Cerebro Tahoe</title>
-<meta name="claude:search" content="Asistente de diagnóstico y mantenimiento para Chevrolet Tahoe 2016 4x4 5.3L V8. Muestra indicadores OBD-II en vivo, mide el consumo de combustible, responde preguntas con Claude, lee códigos de falla, guía por síntomas, lleva el mantenimiento y reúne capacidades, fusibles y recalls. Panel azul con relojes blancos.">
+<meta name="claude:search" content="Asistente de diagnóstico y mantenimiento para Chevrolet Tahoe 2016 4x4 5.3L V8. Muestra indicadores OBD-II en vivo, dice si cada valor está dentro o fuera de su rango, busca piezas y procedimientos en el manual con diagramas, guarda el historial de mantenimiento, mide el consumo y responde preguntas con Claude.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="style.css">
 </head><body>
@@ -11,7 +11,7 @@
     <button id="connect" class="light">Conectar</button>
   </div>
   <nav class="wrap scroll" aria-label="Secciones">
-    <a href="#tablero">Tablero</a><a href="#consumo">Consumo</a><a href="#claude">Claude</a><a href="#escaner">Escáner</a><a href="#mantenimiento">Servicio</a><a href="#sintomas">Síntomas</a><a href="#ficha">Ficha</a>
+    <a href="#tablero">Tablero</a><a href="#avanzado">Avanzado</a><a href="#manual">Manual</a><a href="#historial">Historial</a><a href="#claude">Claude</a><a href="#escaner">Escáner</a><a href="#consumo">Consumo</a><a href="#mantenimiento">Servicio</a><a href="#sintomas">Síntomas</a><a href="#ficha">Ficha</a>
   </nav>
 </header>
 <div id="simbar" hidden><div class="wrap">Datos simulados. No son de tu vehículo.</div></div>
@@ -26,6 +26,32 @@
     <div class="wrap"><div class="row"><h2>Señales del motor</h2><button id="units" class="small"></button></div><div class="actions"><button id="snap">Copiar lectura para Claude</button></div><div id="tiles"></div>
     <p class="note">Las señales marcadas "GM" no son parte de la norma OBD-II. Compáralas con el tablero antes de confiar en ellas.</p></div>
   </section>
+  <section id="v-avanzado" hidden>
+    <div class="dash"><div class="wrap"><p id="x-state"></p><h2 id="x-top" class="big"></h2><p id="x-sub"></p><ul id="x-do"></ul><div id="x-act" class="actions"></div></div></div>
+    <div class="wrap">
+      <p id="x-src" class="note" role="status"></p>
+      <div id="x-more"></div>
+      <div id="x-rows"></div>
+      <h2>Prueba de mezcla</h2><p>Compara el ralentí con 2,500 rpm para saber dónde buscar. Motor caliente, en Park, al aire libre y con el aire apagado.</p>
+      <div class="actions"><button id="x-lo" class="small">1. Medir en ralentí</button><button id="x-hi" class="small">2. Medir a 2,500 rpm</button></div><div id="x-mix" role="status"></div>
+      <h2>Analizar una lectura copiada</h2><p>Si conectas el adaptador en otra página, toca allá "Copiar lectura para Claude" y pégala aquí.</p>
+      <label for="x-txt">Lectura</label><textarea id="x-txt" rows="3"></textarea><div class="actions"><button id="x-paste" class="small">Analizar</button><button id="x-clear" class="small" hidden>Quitar lectura</button></div>
+      <p class="note">Los rangos marcados "orientativo" son práctica común de diagnóstico, no límites de GM. Confirma con el manual de taller antes de cambiar piezas.</p>
+    </div></section>
+  <section id="v-manual" hidden><div class="wrap">
+    <h2>¿Dónde está? ¿Cómo se hace?</h2>
+    <form id="m-form" class="find"><label for="m-q" hidden>Buscar en el manual</label><input id="m-q" type="search" placeholder="Válvula de purga, cambiar una goma…" autocomplete="off"><button>Buscar</button></form>
+    <div id="m-chips" class="actions"></div><div id="m-out"></div></div></section>
+  <section id="v-historial" hidden><div class="wrap">
+    <h2>Historial de mantenimiento</h2><p id="repsum" class="note"></p>    <details class="item" id="r-form"><summary><h3>Agregar un trabajo</h3></summary>
+      <label for="r-t">Qué se hizo</label><input id="r-t" maxlength="200" autocomplete="off">
+      <div class="grid2"><div><label for="r-d">Fecha</label><input id="r-d" type="date"></div><div><label for="r-km">Odómetro (km), si lo sabes</label><input id="r-km" type="number" inputmode="numeric" min="0"></div>
+      <div><label for="r-cost">Costo (RD$)</label><input id="r-cost" type="number" inputmode="decimal" min="0"></div><div><label for="r-who">Taller</label><input id="r-who" maxlength="80" autocomplete="off"></div>
+      <div><label for="r-until">Garantía hasta</label><input id="r-until" type="date"></div></div>
+      <div><label for="r-note">Notas</label><textarea id="r-note" rows="2" maxlength="600"></textarea></div><div class="actions"><button id="r-add">Guardar</button><button id="r-cancel" class="small" hidden>Cancelar</button></div></details>
+    <div id="reps"></div>
+    <div class="actions"><button id="h-copy" class="small">Copiar historial</button><button id="h-paste" class="small">Pegar historial</button></div><p class="note">Copiar y pegar sirve para llevarlo de una página a otra. Al pegar se agrega lo que falte, sin borrar nada.</p>
+  </div></section>
   <section id="v-consumo" hidden>
     <div class="dash"><div class="wrap"><div id="eco"></div><div id="ecobar"></div></div></div>
     <div class="wrap">
@@ -57,7 +83,10 @@
     <h2>Códigos de falla</h2>
     <div class="actions"><button id="scan">Escanear</button><button id="clear" class="small" hidden>Borrar códigos</button><button id="copy" class="small" hidden>Copiar informe</button><button id="ask" class="small" hidden>Preguntar a Claude</button></div>
     <p id="scanmsg" class="note" role="status">Conecta el adaptador y pulsa Escanear.</p>
+    <ol id="pasos" class="pasos" hidden></ol>
     <div id="scanout"></div>
+    <h2>Historial de escaneos</h2><p id="escsum" class="note"></p>
+    <div id="eschist"></div>
     <h2>Buscar un código</h2>
     <label for="code">Escribe el código que te dieron, por ejemplo P0304</label>
     <input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false">
@@ -77,13 +106,6 @@
     <div class="grid2"><div><label for="odo">Odómetro (km)</label><input id="odo" type="number" inputmode="numeric" min="0" max="999999"></div>
     <div><label for="use">Uso</label><select id="use"><option value="s">Severo: calor, tapones, lomas o remolque</option><option value="n">Normal</option></select></div></div>
     <p id="odonote" class="note"></p><div class="actions"><button id="parts" class="small">Copiar lista de piezas</button></div><div id="maint"></div>
-    <h2>Historial de reparaciones</h2><p id="repsum" class="note"></p><div id="reps"></div>
-    <details class="item" id="r-form"><summary><h3>Agregar reparación</h3></summary>
-      <label for="r-t">Qué se hizo</label><input id="r-t" maxlength="200" autocomplete="off">
-      <div class="grid2"><div><label for="r-d">Fecha</label><input id="r-d" type="date"></div><div><label for="r-km">Odómetro (km), si lo sabes</label><input id="r-km" type="number" inputmode="numeric" min="0"></div>
-      <div><label for="r-cost">Costo (RD$)</label><input id="r-cost" type="number" inputmode="decimal" min="0"></div><div><label for="r-who">Taller</label><input id="r-who" maxlength="80" autocomplete="off"></div>
-      <div><label for="r-until">Garantía hasta</label><input id="r-until" type="date"></div></div>
-      <div class="actions"><button id="r-add">Guardar reparación</button></div></details>
     <p class="note">El manual clasifica el calor y el tráfico pesado como uso severo: en Santo Domingo, usa ese. Intervalos del programa GM 2016, convertidos de millas; la rotación sigue el manual de México. Las piezas marcadas "por desgaste" son orientación general de Chevrolet: mide antes de cambiar.</p>
   </div></section>
   <section id="v-ficha" hidden><div class="wrap">
@@ -95,5 +117,5 @@
 </main>
 <footer class="wrap"><p id="sync" class="note" role="status">Los datos se guardan solo en este dispositivo.</p></footer>
 <dialog id="dlg"><div id="dlgbody"></div></dialog>
-<script src="obd.js"></script><script src="transports.js"></script><script src="data.js"></script><script src="fuel.js"></script><script src="claude.js"></script><script src="sync.js"></script><script src="app.js"></script>
+<script src="obd.js"></script><script src="transports.js"></script><script src="data.js"></script><script src="fuel.js"></script><script src="claude.js"></script><script src="experto.js"></script><script src="taller.js"></script><script src="sync.js"></script><script src="app.js"></script>
 </body></html>

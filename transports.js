@@ -60,6 +60,7 @@ const Transports = (() => {
     function reply(c) {
       const s = (Date.now() - t0) / 1000, wave = Math.sin(s / 6), v = Math.max(0, 62 + 28 * wave), rpm = 1250 + 450 * wave + 30 * Math.sin(s * 3);
       if (c === 'ATZ') return 'ELM327 v1.5 (simulado)';
+      if (c === 'ATRV') return '14.1V';
       if (c.startsWith('ATSH')) { hdr = c.slice(4); return 'OK'; }
       if (c.startsWith('AT')) return 'OK';
       const p = {'0100':'BFBF8001', '0103':'0200', '0144':'8000', '0120':'2002A001', '0140':'50000010', '0101':(cleared ? '00' : '82') + '07E5' + (cleared ? 'E5' : '04'), '010C':h(rpm * 4, 4), '010D':h(v), '0105':h(94 + 40 + 2 * wave), '0142':h(14200 + 150 * wave, 4),
@@ -69,6 +70,12 @@ const Transports = (() => {
       if (c === '03') return cleared ? one('7E8', '4300') + '\r' + one('7EA', '4300') : one('7E8', '430203000304') + '\r' + one('7EA', '4300');
       if (c === '07') return one('7E8', cleared ? '4700' : '47010496') + '\r' + one('7EA', '4700');
       if (c === '0A') return one('7E8', '4A00');
+      const mapa = {'0600':'00000001', '0620':'C0000001', '0640':'00000001', '0660':'00000001', '0680':'00000001', '06A0':'7F800000'}[c];
+      if (mapa) return one('7E8', '46' + c.slice(2) + mapa);
+      if (c === '0621' || c === '0622') return multi('7E8', '46' + c.slice(2) + 'A005' + (c === '0621' ? '3A00' : '5C00') + '00007000');
+      if (/^06A[2-9]$/.test(c)) { const n = cleared ? 0 : [2, 0, 1, 148, 0, 3, 1, 0][+c[3] - 2]; return multi('7E8', '46' + c.slice(2) + '0B24' + h(n * .6, 4) + '0000FFFF' + c.slice(2) + '0C24' + h(n, 4) + '0000FFFF'); }
+      const fz = !cleared && {'020200':'0304', '020D00':h(82), '020C00':h(2100 * 4, 4), '020400':h(71 * 2.55), '020500':h(96 + 40), '021100':h(38 * 2.55), '020B00':h(74), '020600':h(103 * 1.28), '020700':h(104 * 1.28), '024200':h(14100, 4), '022F00':h(48 * 2.55)}[c];
+      if (fz) return one('7E8', '42' + c.slice(2) + fz);
       if (c === '0902') return multi('7E8', '490201' + [...'1GNSK7KC0GR000000'].map(x => h(x.charCodeAt())).join(''));
       if (c === '04') { cleared = true; return one('7E8', '44'); }
       if (c === '221940' && hdr === '7E2') return one('7EA', '621940' + h(88 + 40));

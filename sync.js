@@ -1,8 +1,8 @@
 // Sincroniza los datos guardados entre los dispositivos del dueño, en la página de claude.ai.
 // Cada servicio y cada tanqueo es un documento aparte, para que dos dispositivos no se pisen.
 const Sync = (() => {
-  const ONE = ['odo', 'use', 'imp', 'gas', 'cal', 'chat', 'niv', 'umb'];
-  const j = JSON.stringify, MAPS = ['log', 'rep', 'esc', 'cmp'], tracked = k => ONE.includes(k) || MAPS.includes(k) || k === 'fills';
+  const ONE = ['odo', 'use', 'imp', 'gas', 'cal', 'chat', 'niv', 'umb', 'hui'];
+  const j = JSON.stringify, MAPS = ['log', 'rep', 'esc', 'cmp', 'hue'], tracked = k => ONE.includes(k) || MAPS.includes(k) || k === 'fills';
 
   function split(store) {
     const o = {};

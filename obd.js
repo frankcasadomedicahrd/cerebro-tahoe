@@ -33,6 +33,7 @@ const OBD = (() => {
     tft:  {cmd:'221940', hdr:'7E2', n:1, name:'Transmisión', u:'°C', f:a=>a-40, exp:1},
     oilp: {cmd:'221470', hdr:'7E0', n:1, name:'Presión de aceite', u:'kPa', f:a=>a*0.578*6.895, exp:1},
   };
+  const FOTO = ['speed', 'rpm', 'load', 'ect', 'tps', 'map', 'maf', 'iat', 'stft1', 'ltft1', 'stft2', 'ltft2', 'volt', 'fuel'];
   const hex = s => s.match(/../g).map(x => parseInt(x, 16));
 
   // Agrupa las líneas CAN (con encabezado) por módulo y rearma mensajes ISO-TP de varias tramas.
@@ -71,6 +72,25 @@ const OBD = (() => {
     ['Catalizador', 'Catalizador calentado', 'Vapores (EVAP)', 'Aire secundario', null, 'Sensores de oxígeno', 'Calentadores de O2', 'EGR / VVT']
       .forEach((n, i) => { if (n && C >> i & 1) t.push({n, ok:!(D >> i & 1)}); });
     return {mil:!!(A & 128), count:A & 127, tests:t};
+  }
+
+  // Modo 06 en CAN: 46 y luego bloques de 9 bytes: monitor, prueba, unidad, valor, mínimo, máximo. Con bit alto en la unidad, los números llevan signo.
+  function pruebas(text) {
+    const R = [];
+    for (const m of frames(text)['7E8'] || []) if (m[0] === 0x46) for (let i = 1; i + 8 < m.length; i += 9) {
+      const n = j => { const x = m[i + j] * 256 + m[i + j + 1]; return m[i + 2] & 128 && x > 32767 ? x - 65536 : x; };
+      R.push({mid:m[i], tid:m[i + 1], u:m[i + 2], v:n(3), min:n(5), max:n(7)});
+    }
+    return R;
+  }
+  // Cuánto del límite usa una prueba, en %. 100 es el límite. null: aún no se ha hecho o no se puede expresar así.
+  function usa(p) {
+    const s = p.u & 128, lo = p.min > (s ? -32768 : 0), hi = p.max < (s ? 32767 : 65535);
+    if ((!p.v && !p.min && !p.max) || (!lo && !hi)) return null;
+    const ok = p.v >= p.min && p.v <= p.max;
+    if (hi && (!lo || p.min <= 0)) return p.max > 0 ? {ok, pct:Math.max(0, p.v / p.max * 100)} : {ok, pct:null};
+    if (!hi) return p.min > 0 ? {ok, pct:p.v > 0 ? p.min / p.v * 100 : null} : {ok, pct:null};
+    const c = (p.min + p.max) / 2; return {ok, pct:p.max > p.min ? Math.abs(p.v - c) / (p.max - c) * 100 : null};
   }
 
   // Cola de comandos: el ELM327 solo atiende uno a la vez y termina cada respuesta con '>'.
@@ -123,6 +143,28 @@ const OBD = (() => {
       if (!m || m.length < 4 || !m[3]) { this.bad[k] = (this.bad[k] || 0) + 1; return null; }
       this.bad[k] = 0; return g.f(m[3]);
     }
+    // Fallas por cilindro (monitores A2 a A9) y catalizadores (21 y 22), según la tabla de modo 06 de GM. null si el vehículo no los entrega.
+    async monitores() {
+      await this.to('7DF'); const S = new Set(), h = n => n.toString(16).toUpperCase().padStart(2, '0');
+      for (const b of [0, 32, 64, 96, 128, 160]) {
+        const m = (frames(await this.cmd('06' + h(b)))['7E8'] || []).find(x => x[0] === 0x46 && x[1] === b); if (!m) break;
+        for (let i = 0; i < 32; i++) if (m[2 + (i >> 3)] >> (7 - (i & 7)) & 1) S.add(b + i + 1);
+        if (!(m[5] & 1)) break;
+      }
+      const mis = {}, cat = [];
+      for (let c = 1; c <= 8; c++) if (S.has(0xA1 + c)) { const P = pruebas(await this.cmd('06' + h(0xA1 + c))).filter(p => p.mid === 0xA1 + c), g = t => P.find(p => p.tid === t)?.v; if (g(12) != null || g(11) != null) mis[c] = {n:g(12) ?? null, avg:g(11) ?? null}; }
+      for (const b of [1, 2]) if (S.has(0x20 + b)) { const P = pruebas(await this.cmd('06' + h(0x20 + b))).filter(p => p.mid === 0x20 + b).map(usa).filter(Boolean); if (P.length) cat.push({b, ...P.sort((x, y) => x.ok - y.ok || (y.pct ?? -1) - (x.pct ?? -1))[0]}); }
+      return Object.keys(mis).length || cat.length ? {mis, cat} : null;
+    }
+    // Foto que guarda la computadora cuando se registra un código (modo 02, cuadro 0). null si no hay.
+    async momento() {
+      await this.to('7DF'); const lee = async p => (frames(await this.cmd('02' + p + '00'))['7E8'] || []).find(x => x[0] === 0x42 && x[1] === parseInt(p, 16))?.slice(3);
+      const c = await lee('02'); if (!c || c.length < 2 || !(c[0] || c[1])) return null;
+      const v = {}; for (const k of FOTO) { if (!this.has(k)) continue; const p = PIDS[k], m = await lee(p.pid); if (m && m.length >= p.n) { const x = p.f(...m); if (x != null) v[k] = +x.toFixed(2); } }
+      return {code:dtc(c[0], c[1]), v};
+    }
+    // Voltaje que ve el adaptador en el puerto. No depende de la computadora, así que sirve durante el arranque.
+    async voltios() { const m = (await this.cmd('ATRV', 1500)).match(/(\d{1,2}\.\d+)\s*V?/i); return m ? +m[1] : null; }
     // paso(i, estado, texto) avisa qué se está leyendo; keys: señales para la foto de valores.
     async scan(paso = () => {}, keys = []) {
       const MOD = {'7E8':'motor', '7E9':'motor 2', '7EA':'transmisión'}, mods = new Set(), step = async (i, f, txt) => { paso(i, 'leyendo'); try { const r = await f(); paso(i, 'listo', txt(r)); return r; } catch (e) { paso(i, 'error', e.message); throw e; } };
@@ -144,10 +186,14 @@ const OBD = (() => {
         try { const x = await this.read(k); if (x != null && Number.isFinite(x)) v[k] = +x.toFixed(2); } catch (e) { if (this.closed) { paso(5, 'error', e.message); throw e; } }
       }
       if (keys.length) paso(5, 'listo', `${Object.keys(v).length} valores`);
-      return {stored, pending, permanent, ready, vin, vals:v, mods:[...mods]};
+      // Extras: si no responden, el escaneo sigue valiendo.
+      const extra = async (i, f, txt) => { paso(i, 'leyendo'); try { const r = await f(); paso(i, 'listo', r ? txt(r) : 'la camioneta no lo entregó'); return r; } catch (e) { paso(i, 'error', e.message); if (this.closed) throw e; return null; } };
+      const mon = await extra(6, () => this.monitores(), r => [Object.keys(r.mis).length && `${Object.keys(r.mis).length} cilindros`, r.cat.length && `${r.cat.length} ${r.cat.length > 1 ? 'catalizadores' : 'catalizador'}`].filter(Boolean).join(' y '));
+      const foto = stored.length + pending.length + permanent.length ? await extra(7, () => this.momento(), r => 'guardado con ' + r.code) : (paso(7, 'listo', 'sin códigos, no hay nada que mostrar'), null);
+      return {stored, pending, permanent, ready, vin, mon, foto, vals:v, mods:[...mods]};
     }
     async clear() { await this.to('7DF'); const r = await this.cmd('04', 8000); return Object.values(frames(r)).flat().some(m => m[0] === 0x44); }
   }
-  return {PIDS, GM, Link, frames, dtcs, readiness};
+  return {PIDS, GM, Link, frames, dtcs, readiness, pruebas, usa, FOTO};
 })();
 if (typeof module !== 'undefined') module.exports = OBD;

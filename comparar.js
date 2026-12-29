@@ -39,6 +39,6 @@ const Comparar = (() => {
     if (!(a.km >= 30 && b.km >= 30 && a.kml && b.kml)) return {a, b, falta:true};
     const d = b.kml / a.kml - 1; return {a, b, d, ...(Math.abs(d) < .05 ? {c:'i', t:'Igual'} : d > 0 ? {c:'v', t:'Rinde más'} : {c:'a', t:'Rinde menos'})};
   }
-  return {filas, avisos, consumo, medias};
+  return {U, filas, avisos, consumo, medias};
 })();
 if (typeof module !== 'undefined') module.exports = Comparar;

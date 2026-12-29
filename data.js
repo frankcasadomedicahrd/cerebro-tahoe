@@ -92,6 +92,7 @@ const KB = {
     ['Tablero, borde derecho',[['4','Toma de 12 V n.º 4'],['50','Toma de 12 V n.º 3'],['8','Guantera'],['12','Controles del volante'],['20','Entretenimiento trasero'],['21','Quemacocos'],['28','Sensores de obstáculos y USB'],['29','Radio'],['44','Ventana derecha'],['45','Ventilador delantero'],['48','Amplificador'],['49','Asiento delantero derecho']]],
     ['Área de carga, panel izquierdo',[['2 y 3','Asientos traseros con calefacción'],['4','Espejos con calefacción'],['7','Vidrio trasero'],['9','Limpiador trasero'],['10','Ventilador trasero'],['12','Módulo de puerta trasera'],['13','Tercera fila'],['14','Toma trasera'],['15','Desempañador trasero']]],
   ],
+  vin:'1GNSK7KC6GR153806',
   recalls:[
     {n:'26V289', t:'Caja de transferencia sin tubo de aceite', u:'r', d:'Las ruedas pueden bloquearse. Aviso de no conducir. Solo afecta a 66 vehículos; los Tahoe de 2016 incluidos son los que recibieron una caja de reemplazo.'},
     {n:'16V256', t:'Brazos de control superiores', u:'r', d:'Soldadura insuficiente: puede perderse la dirección. Aviso de no conducir hasta reparar.'},
@@ -173,7 +174,7 @@ const Brain = {
     return r;
   },
   vin(v) {
-    if (v.length !== 17) return null;
+    if (v.length !== 17) return null; if (v === KB.vin) return 'Es tu Tahoe 2016 4x4 5.3L.';
     return /^1GNSK7KC.G/.test(v) ? 'Coincide: Tahoe 2016 4x4 5.3L' : 'Este VIN no corresponde a una Tahoe 2016 4x4 5.3L. La guía puede no aplicar.';
   },
 };

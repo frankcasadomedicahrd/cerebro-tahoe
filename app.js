@@ -75,7 +75,7 @@ async function start(io, demo) {
     const id = await l.init();
     if (session !== me) { io.close(); return; }
     busyIo = null; if (!demo) { step('Conectado: ' + id); const g = Transports.elegido(); if (g) store.set('ble', g); }
-    link = l; demoOn = demo; vals = {}; seen = {}; dur = {}; leida = {}; hist = {}; fase = null; tocado = {}; ultPito = 0; vela(); last = null; nivS = sube = null; golpe = null; renderScan(); openTrip(); state(demo ? 'Demostración' : 'Conectado'); paint(); if (!demo) readOdo(l); loop(l);
+    link = l; demoOn = demo; vals = {}; seen = {}; dur = {}; leida = {}; hist = {}; fase = null; tocado = {}; ultPito = 0; capta = new Huella.Captura(); vela(); last = null; nivS = sube = null; golpe = null; renderScan(); openTrip(); state(demo ? 'Demostración' : 'Conectado'); paint(); if (!demo) readOdo(l); loop(l);
   } catch (e) { l.closed = true; try { io.close(); } catch {} if (session === me) { busyIo = null; if (!demo) diag(e.message); state(); intro(e.message); } }
 }
 function disconnect() { session++; if (link && !demoOn) flush(); if (link) { link.closed = true; link.io.close(); } link = null; duerme(); nivS = sube = null; vals = {}; if (demoOn) { last = null; renderScan(); } demoOn = false; openTrip(); state(); paint(); }
@@ -141,7 +141,7 @@ $('demo').onclick = () => start(Transports.demo(), true);
 // Lectura completa en texto: datos en vivo, escaneo y detalle de la conexión. Nunca incluye el VIN.
 function reading() {
   const live = Object.keys(SIG).filter(k => vals[k] != null).map(k => `${SIG[k].name}: ${show(k).join(' ')}`);
-  return [`Lectura Cerebro Tahoe${demoOn ? ' (DATOS SIMULADOS)' : ''} · ${new Date().toLocaleString('es-DO')}`, live.length ? live.join('\n') : 'Sin datos en vivo.', last ? report() : 'Sin escaneo de códigos.', steps.length ? 'Conexión:\n' + steps.join('\n') : ''].filter(Boolean).join('\n\n');
+  return [`Lectura Tahoe LTZ${demoOn ? ' (DATOS SIMULADOS)' : ''} · ${new Date().toLocaleString('es-DO')}`, live.length ? live.join('\n') : 'Sin datos en vivo.', last ? report() : 'Sin escaneo de códigos.', steps.length ? 'Conexión:\n' + steps.join('\n') : ''].filter(Boolean).join('\n\n');
 }
 $('snap').onclick = () => copyText(reading(), 'Valores copiados, sin tu VIN. Pégalos en tu chat con Claude.');
 $('diagcopy').onclick = () => copyText(steps.join('\n'), 'Detalle copiado.');
@@ -154,7 +154,7 @@ function unidades(nuevo) {
   $('tune').innerHTML = KB.tune.map(t => `<div class="item"><h3>${t.t}</h3><p>${ut(t.d)}</p></div>`).join('');
   $('specs').innerHTML = '<tbody>' + KB.specs.map(s => `<tr><td>${s[0]}</td><td>${ut(s[1])}</td></tr>`).join('') + '</tbody>';
   $('ecotips').innerHTML = KB.eco.map(e => `<div class="item"><h3>${e[0]}</h3><p>${ut(e[1])}</p><p class="note">${e[2]}</p></div>`).join('');
-  $('umb').value = store.get('umb', 25); symptoms(); maint(); repUi(); escUi(); gasUi(); fillsUi(); tripsUi(); cmpUi(); if (last) renderScan(); $('code').oninput({target:$('code')}); if (mixD.lo || mixD.hi) mixUi(); mRe(); paint();
+  $('umb').value = store.get('umb', 25); symptoms(); maint(); repUi(); escUi(); gasUi(); fillsUi(); tripsUi(); cmpUi(); huellaUi(); if (last) renderScan(); $('code').oninput({target:$('code')}); if (mixD.lo || mixD.hi) mixUi(); mRe(); paint();
 }
 $('units').onclick = () => { store.set('imp', !imperial); unidades(!imperial); };
 
@@ -170,17 +170,40 @@ function renderScan() {
   $('scanmsg').textContent = `${last.demo ? 'Simulado. ' : ''}${cs.length ? cs.length + (cs.length === 1 ? ' código' : ' códigos') : 'Sin códigos de motor ni transmisión'}${r ? ' · Check Engine ' + (r.mil ? 'encendida' : 'apagada') : ''}. Este escaneo no lee bolsas de aire ni todos los códigos de ABS.`;
   $('scanout').innerHTML = Brain.summary(last).map(b => `<div class="brain"><h3>${esc(b.t)}</h3><p>${esc(b.d)}</p></div>`).join('') + cs.map((c, i) => codeCard(c, [...m[c]].join(', '), !i)).join('')
     + (r ? `<div class="item"><h3>Prueba de emisiones</h3><p>${inc.length ? 'Faltan por completar: ' + inc.map(t => t.n).join(', ') + '. Maneja unos días en ciudad y carretera.' : 'Todos los monitores están completos.'}</p></div>` : '')
+    + extrasUi(extras(last)) + (last.mon ? '' : '<p class="note">Fallas por cilindro y catalizadores: la Tahoe o el adaptador no los entregó.</p>')
     + (v ? `<div class="item"><h3>VIN</h3><p>${esc(last.vin)}<br>${v}</p></div>` : '');
 }
-const PASOS = ['Códigos guardados', 'Códigos pendientes', 'Códigos permanentes', 'Luz Check Engine y pruebas de emisiones', 'Identificación del vehículo', 'Valores en vivo'];
+const PASOS = ['Códigos guardados', 'Códigos pendientes', 'Códigos permanentes', 'Luz Check Engine y pruebas de emisiones', 'Identificación del vehículo', 'Valores en vivo', 'Fallas por cilindro y catalizadores', 'Momento en que saltó el código'];
+async function escanea(nota, paso) {
+  const l = link, s = await lock(() => l.scan(paso, [...Experto.ORDEN, 'speed'])); if (link !== l) return null;
+  last = {...s, demo:demoOn, at:new Date().toLocaleString('es-DO')};
+  if (!demoOn) { const f = L => [...new Set(L.map(x => x.code))], x = extras(s); guardaEsc(Date.now().toString(36), {d:ahora(new Date()), c:{s:f(s.stored), p:f(s.pending), m:f(s.permanent)}, ...(s.ready ? {mil:s.ready.mil, inc:s.ready.tests.filter(t => !t.ok).map(t => t.n)} : {}), v:s.vals, ...(x ? {x} : {}), ...(odo() ? {km:odo()} : {}), ...(nota ? {n:nota} : {})}); }
+  return s;
+}
+// Lo nuevo del escaneo, en corto, para el historial: fallas por cilindro, catalizadores y foto de la falla.
+const extras = s => s.mon || s.foto ? {...(s.mon ? {m:Object.fromEntries(Object.entries(s.mon.mis).map(([c, r]) => [c, [r.n, r.avg]])), k:s.mon.cat.map(c => [c.b, c.pct == null ? null : Math.round(c.pct), c.ok])} : {}), ...(s.foto ? {f:s.foto} : {})} : null;
+const LADOB = b => b === 1 ? 'conductor' : 'pasajero';
+// Umbrales orientativos: GM no publica cuántas fallas sueltas son normales.
+function cilindros(m) {
+  const L = Object.entries(m || {}).map(([c, [n, avg]]) => ({c:+c, n:n ?? avg ?? 0})); if (!L.length) return null;
+  const T = L.reduce((s, x) => s + x.n, 0), top = [...L].sort((a, b) => b.n - a.n)[0], otros = L.length > 1 ? (T - top.n) / (L.length - 1) : 0;
+  if (top.n >= 20 && top.n >= 3 * (otros + 1)) return {L, c:'a', t:`Las fallas se concentran en el cilindro ${top.c}`, d:`${top.n} fallas, contra ${T - top.n} entre todos los demás. Está del lado del ${LADOB(top.c % 2 ? 1 : 2)}, el n.º ${Math.ceil(top.c / 2)} desde el frente.${[1, 4, 6, 7].includes(top.c) ? ' Es de los que se apagan para ahorrar (AFM).' : ''} Pasa su bobina y su cable a otro cilindro y escanea otra vez: si la falla se muda, esa pieza es la mala.`};
+  if (T >= 100) return {L, c:'a', t:'Hay fallas repartidas en varios cilindros', d:'Cuando no es uno solo, piensa en algo común: gasolina, una entrada de aire o bujías gastadas.'};
+  return {L, c:'v', t:T ? 'Pocas fallas, repartidas' : 'Ningún cilindro falló', d:T ? 'Unas pocas fallas sueltas son normales. Vigila si un cilindro empieza a separarse de los demás.' : 'Es la cuenta de este recorrido o del último.'};
+}
+const catal = k => (k || []).map(([b, pct, ok]) => ({b, pct, ok, c:!ok || pct >= 90 ? 'a' : 'v', t:!ok ? 'No pasó la prueba' : pct == null ? 'Pasó la prueba' : pct >= 90 ? 'Pasó, muy cerca del límite' : pct >= 70 ? 'Pasó, con margen corto' : 'Pasó con margen'}));
+function extrasUi(x) {
+  if (!x) return ''; const C = cilindros(x.m), K = catal(x.k), f = x.f, v = f?.v || {}, max = C ? Math.max(1, ...C.L.map(r => r.n)) : 1;
+  return (f ? `<div class="item"><h3>Qué pasaba cuando saltó ${esc(f.code)}</h3><p>${[v.speed != null && (v.speed < 1 ? 'La Tahoe estaba parada' : `Ibas a ${num(v.speed, 'speed')}`), v.rpm != null && `el motor a ${num(v.rpm, 'rpm')}`, v.ect != null && (v.ect < 70 ? `todavía frío, a ${num(v.ect, 'ect')}` : `caliente, a ${num(v.ect, 'ect')}`), v.load != null && (v.load > 65 ? 'con mucha carga' : v.load < 25 ? 'casi sin carga' : 'con carga media')].filter(Boolean).join(', ')}.</p><details><summary>Todos los datos de ese momento</summary><table class="hv"><tbody>${Object.keys(v).filter(k => SIG[k]).map(k => `<tr><td>${SIG[k].name}</td><td>${num(v[k], k)}</td></tr>`).join('')}</tbody></table></details><p class="note">Repite esas condiciones para que la falla vuelva a salir en el taller.</p></div>` : '')
+    + (C ? `<div class="item"><div class="row"><h3>${C.t}</h3><span class="tag ${C.c}">${C.c === 'a' ? 'Revisar' : 'Bien'}</span></div><p>${C.d}</p><div class="cil">${C.L.map(r => `<span>Cilindro ${r.c}</span><div class="uso"><i class="${C.c === 'a' && r.n === max ? 'a' : ''}" style="width:${r.n / Math.max(max, 20) * 100}%"></i></div><span>${r.n}</span>`).join('')}</div></div>` : '')
+    + (K.length ? `<div class="item"><h3>Catalizadores</h3>${K.map(k => `<p><b>Banco ${k.b}, lado del ${LADOB(k.b)}:</b> <span class="tag ${k.c}">${k.t}</span>${k.pct != null ? ` Va por el ${Math.min(k.pct, 999)}% del límite.` : ''}</p>`).join('')}<p class="note">Es la última prueba que hizo la computadora. Al llegar a 100% prende el Check Engine con P0420 o P0430.</p></div>` : '');
+}
 async function doScan(nota) {
   if (!link) return toast('Conecta primero el adaptador.');
   const l = link, b = $('scan'), P = PASOS.map(() => ['espera', '']), pinta = () => { $('pasos').innerHTML = PASOS.map((t, i) => `<li class="${P[i][0]}"><b>${t}</b><span>${esc(P[i][1] || {espera:'en espera', leyendo:'leyendo…'}[P[i][0]] || '')}</span></li>`).join(''); };
   b.disabled = true; $('scanout').innerHTML = ''; $('pasos').hidden = false; pinta(); $('scanmsg').textContent = 'Escaneando. No apagues el encendido.';
   try {
-    const s = await lock(() => l.scan((i, e, t) => { P[i] = [e, t || '']; pinta(); }, [...Experto.ORDEN, 'speed'])); if (link !== l) return;
-    last = {...s, demo:demoOn, at:new Date().toLocaleString('es-DO')};
-    if (!demoOn) { const f = L => [...new Set(L.map(x => x.code))]; guardaEsc(Date.now().toString(36), {d:ahora(new Date()), c:{s:f(s.stored), p:f(s.pending), m:f(s.permanent)}, ...(s.ready ? {mil:s.ready.mil, inc:s.ready.tests.filter(t => !t.ok).map(t => t.n)} : {}), v:s.vals, ...(odo() ? {km:odo()} : {}), ...(nota ? {n:nota} : {})}); }
+    const s = await escanea(nota, (i, e, t) => { P[i] = [e, t || '']; pinta(); }); if (!s) return;
     renderScan(); $('scanmsg').textContent += (s.mods.length ? ` Respondió: ${s.mods.join(' y ')}.` : '') + (demoOn ? ' Los escaneos simulados no se guardan.' : ' Guardado en el historial.');
   }
   catch (e) { last = null; renderScan(); $('scanmsg').textContent = `El escaneo no terminó: ${e.message}`; }
@@ -199,7 +222,7 @@ function escUi() {
     const C = r.c && todos(r.c), ant = r.c && L.slice(i + 1).find(x => x[1].c)?.[1], A = ant ? todos(ant.c) : [], prev = L[i + 1]?.[1].v || {}, nue = ant ? C.filter(c => !A.includes(c)) : [], fue = ant ? A.filter(c => !C.includes(c)) : [], v = r.v || {}, K = Experto.ORDEN.filter(k => v[k] != null), fuera = K.filter(k => 'ar'.includes(Experto.juicio(k, v).c));
     const tipo = (t, c) => c.length ? `<p><b>${t}:</b> ${c.map(x => esc(x) + ` (${Brain.code(x).t})`).join(', ')}</p>` : '';
     return `<details class="item" data-e="${esc(id)}"${open.has(id) ? ' open' : ''}><summary><div class="sg"><div class="row"><h3>${esc(fechaH(r.d))}</h3><span class="tag ${C ? C.length ? 'a' : 'v' : 'n'}">${C ? C.length ? C.length + (C.length === 1 ? ' código' : ' códigos') : 'Sin códigos' : 'Solo valores'}</span></div><p>${[r.n && esc(r.n), nue.length && 'Nuevos: ' + esc(nue.join(', ')), fue.length && 'Ya no salen: ' + esc(fue.join(', ')), K.length && (fuera.length ? `${fuera.length} fuera de rango: ${fuera.map(k => SIG[k].name.toLowerCase()).join('; ')}` : 'Valores sin alarmas')].filter(Boolean).join('. ')}</p></div></summary>
-    ${r.c ? tipo('Guardados', r.c.s) + tipo('Pendientes', r.c.p) + tipo('Permanentes', r.c.m) : '<p>Lectura de valores, sin escaneo de códigos.</p>'}${r.mil != null ? `<p>Check Engine ${r.mil ? 'encendida' : 'apagada'}.${r.inc?.length ? ' Pruebas incompletas: ' + esc(r.inc.join(', ')) + '.' : ''}</p>` : ''}${r.km ? `<p>Odómetro: ${od(r.km)}</p>` : ''}
+    ${r.c ? tipo('Guardados', r.c.s) + tipo('Pendientes', r.c.p) + tipo('Permanentes', r.c.m) : '<p>Lectura de valores, sin escaneo de códigos.</p>'}${r.mil != null ? `<p>Check Engine ${r.mil ? 'encendida' : 'apagada'}.${r.inc?.length ? ' Pruebas incompletas: ' + esc(r.inc.join(', ')) + '.' : ''}</p>` : ''}${r.km ? `<p>Odómetro: ${od(r.km)}</p>` : ''}${extrasUi(r.x)}
     ${K.length ? `<table class="hv"><thead><tr><th>Motor: ${Experto.EST[Experto.estado(v)]}</th><th>Valor</th><th>Antes</th></tr></thead><tbody>${K.map(k => { const j = Experto.juicio(k, v); return `<tr><td>${SIG[k].name}</td><td><span class="tag ${j.c === 'n' ? '' : j.c}" title="${j.t}">${num(v[k], k)}</span></td><td>${prev[k] != null ? num(prev[k], k) : '–'}</td></tr>`; }).join('')}</tbody></table>` : ''}
     <div class="actions"><button class="small" data-escq="${esc(id)}">Quitar</button></div></details>`; }).join('');
 }
@@ -209,9 +232,10 @@ $('clear').onclick = () => { if (!link) return toast('Conecta primero el adaptad
   $('yes').onclick = async () => { $('dlg').close(); const l = link; if (!l) return;
     try { const ok = await lock(async () => { const rpm = await l.read('rpm'); if (!demoOn && rpm !== 0) throw Error(rpm == null ? 'No pude confirmar que el motor esté apagado. No borré nada.' : 'Apaga el motor y deja el encendido en ON. No borré nada.'); return l.clear(); });
       toast(ok ? 'Códigos borrados. Escaneando de nuevo.' : 'El vehículo no confirmó el borrado.'); doScan(ok ? 'Después de borrar códigos' : ''); } catch (e) { toast(e.message); } }; };
+const extrasTxt = x => !x ? [] : [x.m && Object.keys(x.m).length ? 'Fallas por cilindro (este recorrido, promedio de 10): ' + Object.entries(x.m).map(([c, [n, a]]) => `${c}: ${n ?? '–'}, ${a ?? '–'}`).join('; ') : '', x.k?.length ? 'Catalizadores: ' + catal(x.k).map(k => `banco ${k.b} ${k.t.toLowerCase()}${k.pct != null ? ` (${k.pct}% del límite)` : ''}`).join('; ') : '', x.f ? `Cuando saltó ${x.f.code}: ` + Object.keys(x.f.v).filter(k => SIG[k]).map(k => `${SIG[k].name} ${num(x.f.v[k], k)}`).join('; ') : ''].filter(Boolean);
 function report() {
   const f = L => L.map(x => `${x.code} (${Brain.code(x.code).t})`).join('; ') || 'ninguno';
-  return [`Informe Cerebro Tahoe${last.demo ? ' (DATOS SIMULADOS)' : ''} · ${last.at}`, 'Vehículo: Chevrolet Tahoe 2016 4x4 5.3L L83', odo() ? `Odómetro: ${od(odo())}` : '', `Guardados: ${f(last.stored)}`, `Pendientes: ${f(last.pending)}`, `Permanentes: ${f(last.permanent)}`,
+  return [`Informe Tahoe LTZ${last.demo ? ' (DATOS SIMULADOS)' : ''} · ${last.at}`, 'Vehículo: Chevrolet Tahoe 2016 4x4 5.3L L83', odo() ? `Odómetro: ${od(odo())}` : '', `Guardados: ${f(last.stored)}`, `Pendientes: ${f(last.pending)}`, `Permanentes: ${f(last.permanent)}`, ...extrasTxt(extras(last)),
     'Datos en vivo: ' + (Object.keys(SIG).filter(k => vals[k] != null).map(k => `${SIG[k].name} ${show(k).join(' ')}`).join('; ') || 'sin datos'), 'Ayúdame a encontrar la causa más probable y el orden de las pruebas.'].filter(Boolean).join('\n');
 }
 $('copy').onclick = () => copyText(report(), 'Informe copiado. No incluye tu VIN.');
@@ -226,6 +250,79 @@ $('bat').onclick = async () => {
       : (v >= 12.5 ? 'Batería bien cargada.' : v >= 12.2 ? 'Carga media. Recárgala y repite.' : 'Batería baja. Recárgala; si no retiene, cámbiala.') + ' Con luces y pantalla encendidas la lectura baja un poco.';
     $('batout').innerHTML = `<div class="brain"><h3>${v.toFixed(1)} V, motor ${r > 400 ? 'encendido' : 'apagado'}</h3><p>${m}</p></div>`;
   } catch (e) { toast(e.message); }
+};
+
+// Arranque: el adaptador mide el voltaje del puerto mientras das a la llave. Se corrige con lo que dice la computadora antes de arrancar.
+let probando = false;
+$('arr').onclick = async () => {
+  if (probando) return; if (!link) return toast('Conecta primero el adaptador.'); if (demoOn) return toast('La prueba de arranque necesita la Tahoe de verdad.');
+  const l = link, di = (t, d, c) => { $('batout').innerHTML = `<div class="brain">${c ? `<span class="tag ${c}">${{v:'Bien', a:'Vigilar', r:'Débil'}[c]}</span>` : ''}<h3>${t}</h3><p>${d}</p></div>`; }, pausa = ms => new Promise(r => setTimeout(r, ms)); probando = true;
+  try {
+    const R = await lock(async () => {
+      const rpm = await l.read('rpm'); if (rpm == null || rpm > 0) throw Error(rpm ? 'Apaga el motor, deja el encendido en ON y toca otra vez.' : 'No pude confirmar que el motor esté apagado.');
+      const ecu = await l.read('volt'), B = []; di('Preparando…', 'No arranques todavía.'); for (let i = 0; i < 5; i++) { const x = await l.voltios(); if (x) B.push(x); }
+      if (B.length < 3) throw Error('Este adaptador no mide el voltaje del puerto. Usa "Medir ahora".');
+      const b0 = B.reduce((s, x) => s + x, 0) / B.length, aj = ecu && Math.abs(ecu - b0) < 1.5 ? ecu - b0 : 0, b = b0 + aj; let min = b, t1 = 0, mudo = 0; const M = [], fin = Date.now() + ESPARR.max;
+      di('Arranca ahora', 'Enciende la Tahoe normalmente y déjala en ralentí. No aceleres.');
+      while (Date.now() < (t1 ? t1 + ESPARR.sube : fin)) {
+        if (link !== l) throw Error('Se perdió la conexión durante la prueba.'); let x = null; try { x = await l.voltios(); } catch { mudo++; if (mudo > 6) throw Error('El adaptador dejó de responder al arrancar. Vuelve a conectar y repite.'); }
+        if (x > 5) { x += aj; if (!t1 && (x < b - .4 || x > b + .5)) { t1 = Date.now(); di('Midiendo la recuperación…', 'Déjala en ralentí unos segundos.'); } if (t1) { min = Math.min(min, x); M.push([Date.now(), x]); } } await pausa(20);
+      }
+      if (!t1) throw Error('No noté el arranque. Repite la prueba y enciende cuando lo diga.');
+      const F = M.filter(m => m[0] > t1 + ESPARR.sube * .6).map(m => m[1]); if (!F.length) throw Error('Faltaron lecturas después de arrancar. Repite.');
+      const r2 = await l.read('rpm').catch(() => null); if (!(r2 > 400)) throw Error('El motor no quedó encendido. Repite la prueba.'); // sin arranque no hay recuperación que juzgar
+      return {b:+b.toFixed(2), min:+min.toFixed(2), alt:+Math.max(...F).toFixed(2), vio:min < b - .4};
+    });
+    const j = R.alt < 12.4 ? ['r', 'El alternador no está subiendo la carga', 'Con el motor encendido debe pasar de 13 V. Revisa banda, alternador y bornes antes de salir lejos.'] : R.alt < 13 ? ['a', 'La carga subió poco', 'Lo normal después de arrancar es pasar de 13 V. GM a veces la baja para ahorrar: repite otro día antes de cambiar nada.'] : !R.vio ? ['', 'Encendió, pero no alcancé a ver la caída', 'El arranque fue más rápido que el adaptador. La carga sí se recuperó.'] : R.min < 9.6 ? ['r', 'La batería cae demasiado al arrancar', 'Bajar de 9.6 V apunta a batería débil o bornes flojos o sucios. Limpia los bornes, cárgala y repite.'] : R.min < 10.2 || R.b < 12.2 ? ['a', 'La batería aguanta, pero sin mucho margen', 'Cárgala por completo y repite otro día en frío. Si sigue igual, piensa en cambiarla.'] : ['v', 'Batería y alternador responden bien', 'Repite cada mes: la app compara y te avisa si empieza a caer.'];
+    di(j[1], `En reposo ${R.b.toFixed(1)} V, al arrancar bajó a ${R.vio ? R.min.toFixed(1) + ' V' : 'un valor que no alcancé a ver'}, y encendida llegó a ${R.alt.toFixed(1)} V. ${j[2]}</p><p class="note">Es una prueba orientativa: el adaptador toma pocas muestras por segundo y puede perder el punto más bajo. Una prueba de carga en taller lo confirma.`, j[0]);
+    huellaMas({e:'arr', v:{b:R.b, ...(R.vio ? {min:R.min} : {}), alt:R.alt}});
+  } catch (e) { di('No se completó la prueba', esc(e.message)); } finally { probando = false; }
+};
+const ESPARR = {max:45000, sube:12000};
+
+/* Huella: cómo está siempre esta Tahoe, y qué se está apartando */
+let capta = new Huella.Captura();
+const HN = {b:'Batería en reposo', min:'Caída al arrancar', alt:'Carga del alternador'}, hn = k => HN[k] || SIG[k].name, hv = (x, k) => num(x, HN[k] ? 'volt' : k);
+const huellaR = () => Huella.analiza(Object.values(store.get('hue', {})), store.get('hui', {}));
+function huellaMas(r) { const M = Huella.guarda(store.get('hue', {}), Date.now().toString(36), {at:Date.now(), ...r, ...(odo() ? {km:Math.floor(odo())} : {})}); if (M) { store.set('hue', M); huellaUi(); } }
+const cambios = () => huellaR().filter(r => r.c === 'a');
+const cambioT = r => `${hn(r.k)}: siempre da ${hv(r.m, r.k)} y ahora ${hv(r.ahora, r.k)}`;
+function huellaUi() {
+  const R = huellaR(), A = R.filter(r => r.c === 'a'), n = Math.max(0, ...R.map(r => r.n)), M = Object.values(store.get('hue', {}));
+  pon('huella', `<p>Cada vez que conectas, la app guarda sola cómo está la Tahoe recién encendida, en ralentí caliente y en marcha. Así aprende tu normal y avisa si algo se aparta, aunque siga en rango.</p>`
+    + A.map(r => { const s = Experto.S[r.k]?.[r.d]?.[1]?.[0]; return `<div class="brain"><span class="tag a">Cambió</span><h3>${cambioT(r)}</h3><p>${Huella.E[r.e].t}. Desde el ${dia(ahora(new Date(r.de)).slice(0, 10))}.${s ? ' ' + esc(ut(s)) : ''}</p><button class="small" data-hnor="${r.e}-${r.k}">Ya lo revisé: este es el nuevo normal</button></div>`; }).join('')
+    + (!M.length ? '<p class="brain">Todavía no hay registros. Conéctate y deja la Tahoe un par de minutos en ralentí, ya caliente.</p>' : n < Huella.MIN ? `<p class="brain">Aprendiendo tu normal: ${n} de ${Huella.MIN} registros. Se guarda uno por conexión.</p>` : A.length ? '' : '<p class="brain">Todo sigue como siempre en esta Tahoe.</p>')
+    + Object.entries(Huella.E).map(([e, x]) => { const L = R.filter(r => r.e === e); return L.length ? `<details class="sec" data-hu="${e}"${document.querySelector(`#huella [data-hu=${e}]`)?.open ? ' open' : ''}><summary><h2>${x.t}</h2><span class="tag">${Math.max(...L.map(r => r.n))}</span></summary><table class="hv"><thead><tr><th>Valor</th><th>Tu normal</th><th>Último</th></tr></thead><tbody>${L.map(r => `<tr><td>${hn(r.k)}</td><td>${r.m == null ? 'aprendiendo' : hv(r.m, r.k)}</td><td><span class="tag ${r.c === 'a' ? 'a' : ''}">${hv(r.ult, r.k)}</span></td></tr>`).join('')}</tbody></table></details>` : ''; }).join(''));
+}
+$('huella').onclick = e => { const k = e.target.dataset.hnor; if (!k) return; store.set('hui', {...store.get('hui', {}), [k]:Date.now()}); huellaUi(); paint(); toast('Listo. Aprendo el nuevo normal desde hoy.'); };
+
+/* Chequeo antes de viajar */
+const MANO = [['Gomas', 'Presión según la etiqueta de la puerta, sin cortes ni bultos. También la de repuesto.'], ['Aceite', 'Varilla entre las dos marcas, con el motor apagado unos minutos.'], ['Refrigerante', 'Nivel del tanque en su marca. Ábrelo solo en frío.'], ['Frenos', 'Pedal firme, sin chirrido ni vibración al frenar suave.'], ['Luces', 'Altas, bajas, frenos, direccionales y reversa.'], ['Debajo', 'Sin charcos ni goteo fresco donde estuvo parada.'], ['Brazos superiores delanteros', 'Sin grietas ni ruedas inclinadas. Algunas Tahoe 2016 tienen el recall 16V256 por esa soldadura: si no sabes si la tuya está incluida, confírmalo con tu chasis.'], ['A bordo', 'Gato, llave de ruedas, triángulos, cables, agua y papeles.']];
+$('vi-mano').innerHTML = MANO.map(([t, d], i) => `<label class="check"><input type="checkbox" data-mano="${i}"><span><b>${t}.</b> ${d}</span></label>`).join('');
+const manoN = () => { const n = document.querySelectorAll('[data-mano]:checked').length; $('vi-n').textContent = n === MANO.length ? 'Todo revisado.' : `Llevas ${n} de ${MANO.length}.`; }; $('vi-mano').onchange = manoN; manoN();
+function reglasViaje(s) {
+  const v = s.vals, R = [], e = Experto.estado(v), f = L => [...new Set(L.map(x => x.code))], S = f(s.stored), P = f(s.pending).filter(c => !S.includes(c)), nom = c => `${c}, ${Brain.code(c).t}`;
+  const grave = S.filter(c => Brain.code(c).u === 'r' || (/^P030[0-8]$/.test(c) && s.ready?.mil));
+  R.push(grave.length ? ['r', 'Códigos', `${grave.map(nom).join('; ')}. Repáralo antes: en carretera puede dañar más piezas.`] : S.length ? ['a', 'Códigos', S.map(nom).join('; ') + '.'] : P.length ? ['a', 'Códigos', `Pendiente: ${P.map(nom).join('; ')}. Todavía no es falla confirmada.`] : ['v', 'Códigos', 'Sin códigos de motor ni transmisión.']);
+  const juzga = (t, K) => { const L = K.filter(k => v[k] != null).map(k => ({k, j:Experto.juicio(k, v)})); if (!L.length) return R.push(['n', t, 'La Tahoe no entregó este dato.']); const M = L.filter(x => 'ar'.includes(x.j.c)), txt = L.map(x => `${SIG[x.k].name} ${num(v[x.k], x.k)}`).join(', ');
+    R.push(M.length ? [M.some(x => x.j.c === 'r') ? 'r' : 'a', t, `${txt}. ${Experto.S[M[0].k][M[0].j.d][0]}.`] : [L.some(x => x.j.c === 'v') ? 'v' : 'n', t, txt + (L.some(x => x.j.c === 'v') ? '.' : '. Se juzga con el motor caliente.')]); };
+  juzga('Temperaturas', ['ect', 'oil', 'tft']); juzga('Presión de aceite', ['oilp']); juzga('Batería y alternador', ['volt']); juzga('Mezcla de gasolina', ['ltft1', 'ltft2']);
+  const x = extras(s), C = cilindros(x?.m), K = catal(x?.k); if (C) R.push([C.c, 'Cilindros', C.t + '.']); if (K.length) R.push([K.some(k => k.c === 'a') ? 'a' : 'v', 'Catalizadores', K.map(k => `Banco ${k.b}: ${k.t.toLowerCase()}`).join('; ') + '.']);
+  const a = autonomia(); R.push(!a ? ['n', 'Gasolina', 'Sin nivel del tanque.'] : a.km <= 0 ? ['a', 'Gasolina', `Queda ${Math.round(a.p)}% del tanque: echa antes de salir.`] : ['v', 'Gasolina', `${Math.round(a.p)}%. Unos ${od(a.km)} hasta ${ESCALA[a.u]} de tanque.`]);
+  const log = store.get('log', {}), V = odo() ? KB.maint.filter(m => due(m, log[m.id]).o === 0).map(m => m.t.toLowerCase()) : []; R.push(!odo() ? ['n', 'Servicio', 'Falta el odómetro.'] : V.length ? ['a', 'Servicio', `Vencido: ${V.join('; ')}.`] : ['v', 'Servicio', 'Nada vencido de lo que tienes anotado.']);
+  if (!demoOn) { const H = cambios(); if (H.length) R.push(['a', 'La huella de tu Tahoe', H.map(cambioT).join('; ') + '.']); }
+  return {R, frio:e === 'cold'};
+}
+$('vi-go').onclick = async () => {
+  if (!link) return toast('Conecta primero el adaptador, en Estado.'); if (vals.speed > 0 && !demoOn) return toast('Hazlo estacionado.'); if (!(vals.rpm > 400)) return toast('Enciende el motor y espera unos segundos.');
+  const b = $('vi-go'); b.disabled = true; $('vi-out').innerHTML = '';
+  try {
+    const s = await escanea('Antes de viajar', (i, e, t) => { if (e === 'leyendo') $('vi-msg').textContent = `${i + 1} de ${PASOS.length}: ${PASOS[i]}${t ? '. ' + t : ''}…`; }); if (!s) return void ($('vi-msg').textContent = 'Se perdió la conexión. Repite el chequeo.');
+    renderScan(); const {R, frio} = reglasViaje(s), o = {r:0, a:1, n:2, v:3}, p = R.some(r => r[0] === 'r') ? 'r' : R.some(r => r[0] === 'a') ? 'a' : 'v', n = R.filter(r => r[0] === 'a').length;
+    $('vi-msg').textContent = demoOn ? 'Datos simulados. No se guardó.' : 'Guardado en el historial de escaneos.';
+    $('vi-out').innerHTML = `<div class="brain"><span class="tag ${p}">${{r:'Rojo', a:'Amarillo', v:'Verde'}[p]}</span><h3>${{r:'No salgas de viaje todavía', a:`Revisa ${n === 1 ? 'este punto' : `estos ${n} puntos`} antes de salir`, v:'La app no encontró alarmas'}[p]}</h3><p>${frio ? 'El motor aún está frío: repite cuando esté caliente para juzgarlo todo.' : 'Falta lo que solo tú puedes ver: la lista de abajo.'}</p></div>`
+      + R.sort((x, y) => o[x[0]] - o[y[0]]).map(([c, t, d]) => `<div class="item"><div class="row"><h3>${t}</h3><span class="tag ${c}">${{r:'Grave', a:'Revisar', v:'Bien', n:'Sin juzgar'}[c]}</span></div><p>${esc(ut(d))}</p></div>`).join('');
+  } catch (e) { $('vi-msg').textContent = `El chequeo no terminó: ${e.message}`; } finally { b.disabled = false; }
 };
 
 /* Síntomas */
@@ -321,8 +418,16 @@ $('r-add').onclick = () => {
   if (!r.d || !r.t) return toast('Completa la fecha y qué se hizo.');
   store.set('rep', {...store.get('rep', {}), [editing || Date.now().toString(36)]:r}); repForm(null); repUi(); toast('Guardado en el historial.');
 };
-$('h-copy').onclick = () => copyText('HISTORIAL-TAHOE ' + JSON.stringify({rep:store.get('rep', {}), log:store.get('log', {}), esc:store.get('esc', {}), cmp:store.get('cmp', {}), odo:odo(), fills:store.get('fills', []), trips:viajes(), ...(store.get('niv', null) ? {niv:store.get('niv', null)} : {})}), 'Historial copiado.');
+$('h-copy').onclick = () => copyText('HISTORIAL-TAHOE ' + JSON.stringify({rep:store.get('rep', {}), log:store.get('log', {}), esc:store.get('esc', {}), cmp:store.get('cmp', {}), hue:store.get('hue', {}), hui:store.get('hui', {}), odo:odo(), fills:store.get('fills', []), trips:viajes(), ...(store.get('niv', null) ? {niv:store.get('niv', null)} : {})}), 'Historial copiado.');
 $('s-paste').onclick = $('h-paste').onclick = () => dialog('<h2>Pegar historial</h2><p>Incluye mantenimiento y escaneos.</p><label for="h-txt">Texto copiado</label><textarea id="h-txt" rows="5"></textarea><p class="actions"><button data-hp>Agregar</button>' + closeBtn + '</p>');
+// Solo números y códigos: lo pegado nunca entra como texto libre.
+function limpiaX(x) {
+  if (!x || typeof x !== 'object') return {}; const n = y => Number.isFinite(y) ? y : null, R = {};
+  if (x.m && typeof x.m === 'object') R.m = Object.fromEntries(Object.entries(x.m).filter(([c, a]) => /^[1-8]$/.test(c) && Array.isArray(a)).map(([c, a]) => [c, [n(a[0]), n(a[1])]]));
+  if (Array.isArray(x.k)) R.k = x.k.filter(a => Array.isArray(a) && [1, 2].includes(a[0])).slice(0, 2).map(a => [a[0], n(a[1]), !!a[2]]);
+  if (x.f && /^[PCBU][0-9A-F]{4}$/.test(x.f.code)) R.f = {code:x.f.code, v:Object.fromEntries(Object.entries(x.f.v || {}).filter(([k, y]) => OBD.FOTO.includes(k) && Number.isFinite(y)))};
+  return Object.keys(R).length ? {x:R} : {};
+}
 $('dlgbody').addEventListener('click', e => {
   if (!('hp' in e.target.dataset)) return;
   try {
@@ -330,14 +435,17 @@ $('dlgbody').addEventListener('click', e => {
     for (const [id, r] of Object.entries(o.rep || {})) if (/^[\w-]{1,60}$/.test(id) && r && day.test(r.d) && r.t) { R[id] = {d:r.d, t:txt(r.t, 200)}; for (const k of ['km', 'cost', 'next']) if (+r[k] > 0) R[id][k] = +r[k]; if (r.who) R[id].who = txt(r.who, 80); if (r.note) R[id].note = txt(r.note, 600); if (day.test(r.until)) R[id].until = r.until; }
     for (const m of KB.maint) { const g = o.log?.[m.id]; if (g && day.test(g.d)) G0[m.id] = {d:g.d, ...(+g.km > 0 ? {km:+g.km} : {})}; }
     const E0 = {}, cod = L => (Array.isArray(L) ? L : []).filter(c => /^[PCBU][0-9A-F]{4}$/.test(c)).slice(0, 40);
-    for (const [id, r] of Object.entries(o.esc || {}).slice(0, 100)) if (/^[\w-]{1,60}$/.test(id) && r && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(r.d)) E0[id] = {d:r.d, c:r.c ? {s:cod(r.c.s), p:cod(r.c.p), m:cod(r.c.m)} : null, ...(typeof r.mil === 'boolean' ? {mil:r.mil} : {}), ...(Array.isArray(r.inc) ? {inc:r.inc.slice(0, 12).map(x => txt(x, 40))} : {}), v:Object.fromEntries(Object.entries(r.v || {}).filter(([k, x]) => (Experto.S[k] || k === 'speed') && Number.isFinite(x))), ...(+r.km > 0 ? {km:+r.km} : {}), ...(r.n ? {n:txt(r.n, 80)} : {})};
+    for (const [id, r] of Object.entries(o.esc || {}).slice(0, 100)) if (/^[\w-]{1,60}$/.test(id) && r && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(r.d)) E0[id] = {d:r.d, c:r.c ? {s:cod(r.c.s), p:cod(r.c.p), m:cod(r.c.m)} : null, ...(typeof r.mil === 'boolean' ? {mil:r.mil} : {}), ...(Array.isArray(r.inc) ? {inc:r.inc.slice(0, 12).map(x => txt(x, 40))} : {}), v:Object.fromEntries(Object.entries(r.v || {}).filter(([k, x]) => (Experto.S[k] || k === 'speed') && Number.isFinite(x))), ...limpiaX(r.x), ...(+r.km > 0 ? {km:+r.km} : {}), ...(r.n ? {n:txt(r.n, 80)} : {})};
     const num0 = (r, K) => Object.fromEntries(K.filter(k => Number.isFinite(r[k])).map(k => [k, r[k]])), une = (k, L, id) => { const M = new Map([...L, ...store.get(k, [])].map(x => [x[id], x])); if (L.length) store.set(k, [...M.values()].sort((a, b) => b[id] - a[id]).slice(0, 60)); };
     const F1 = (Array.isArray(o.fills) ? o.fills : []).slice(0, 60).filter(f => f && day.test(f.d) && f.odo > 0 && f.gal > 0 && f.gal <= 60 && f.price > 0).map(f => ({d:f.d, ...num0(f, ['odo', 'gal', 'price', 'niv']), ...(f.src === 's' ? {src:'s'} : {}), ...(f.est && !f.m ? {est:1} : {}), ...(f.pend ? {pend:1} : {})}));
     const T1 = (Array.isArray(o.trips) ? o.trips : []).slice(0, 60).filter(t => t && t.at > 0 && t.km > 0 && t.L >= 0).map(t => ({...num0(t, ['at', 'km', 'L', 'idle', 's', 'idleS', 'idleL', 'fastS', 'over', 'hard', 'brake', 'ect0', 'odo']), ...(t.r ? {r:txt(t.r, 40)} : {})}));
     const C0 = {}, mide = L => (Array.isArray(L) ? L : []).filter(m => m && m.at > 0 && m.v).slice(0, 6).map(m => ({at:+m.at, v:Object.fromEntries(Object.entries(m.v).filter(([k, x]) => SIG[k] && Number.isFinite(x))), ...(+m.km > 0 ? {km:+m.km} : {})}));
     for (const [id, c] of Object.entries(o.cmp || {}).slice(0, 40)) if (/^[\w-]{1,60}$/.test(id) && c?.n && c.at > 0) C0[id] = {n:txt(c.n, 80), at:+c.at, a:mide(c.a), b:mide(c.b)};
-    if (![R, G0, E0, F1, T1, C0].some(x => Object.keys(x).length)) throw 0;
+    const H0 = {}, Q0 = {}; for (const [id, h] of Object.entries(o.hue || {}).slice(0, 300)) if (/^[\w-]{1,60}$/.test(id) && h?.at > 0 && Huella.E[h.e]) H0[id] = {at:+h.at, e:h.e, v:Object.fromEntries(Object.entries(h.v || {}).filter(([k, x]) => Huella.E[h.e].k.includes(k) && Number.isFinite(x))), ...(+h.km > 0 ? {km:+h.km} : {})};
+    for (const e in Huella.E) for (const k of Huella.E[e].k) if (o.hui?.[`${e}-${k}`] > 0) Q0[`${e}-${k}`] = +o.hui[`${e}-${k}`];
+    if (![R, G0, E0, F1, T1, C0, H0].some(x => Object.keys(x).length)) throw 0;
     une('fills', F1, 'odo'); une('trips', T1, 'at'); if (o.niv?.p >= 0 && o.niv.p <= 100 && o.niv.at > (store.get('niv', null)?.at || 0)) store.set('niv', num0(o.niv, ['p', 'at', 'odo'])); fillsUi(); tripsUi();
+    if (Object.keys(H0).length) store.set('hue', {...H0, ...store.get('hue', {})}); if (Object.keys(Q0).length) store.set('hui', {...Q0, ...store.get('hui', {})}); huellaUi();
     store.set('esc', {...E0, ...store.get('esc', {})}); escUi(); { const L = {...store.get('cmp', {})}; for (const id in C0) { const x = L[id], M = l => [...new Map([...C0[id][l], ...(x?.[l] || [])].map(m => [m.at, m])).values()].sort((p, q) => p.at - q.at).slice(-6); L[id] = {...C0[id], a:M('a'), b:M('b')}; } if (Object.keys(C0).length) store.set('cmp', L); cmpUi(); }
     { const L = store.get('rep', {}); for (const id in L) R[id] = {...R[id], ...L[id]}; store.set('rep', R); } { const L = {...store.get('log', {})}; for (const k in G0) if (!L[k] || G0[k].d > L[k].d) L[k] = G0[k]; store.set('log', L); } // gana el servicio más reciente
     if (+o.odo > odo()) { store.set('odo', +o.odo); pOdo(); }
@@ -347,6 +455,11 @@ $('dlgbody').addEventListener('click', e => {
 $('use').value = store.get('use', 's'); $('use').onchange = e => { store.set('use', e.target.value); maint(); };
 
 /* Ficha */
+$('vin').textContent = KB.vin; $('vin-copy').onclick = () => copyText(KB.vin, 'Chasis copiado.');
+/* Manual completo cargado desde un archivo */
+function cargaUi() { $('m-carga').hidden = Taller.hay() && !Taller.mia(); $('m-quita').hidden = !Taller.mia(); $('m-est').textContent = Taller.mia() ? 'Manual cargado en este teléfono.' : ''; }
+$('m-file').onchange = async e => { const f = e.target.files[0]; if (!f) return; $('m-est').textContent = 'Cargando el manual…'; try { await Taller.instala(f); cargaUi(); chips(); toast('Manual completo listo. Busca una pieza.'); } catch (x) { $('m-est').textContent = Taller.mia() ? 'Lo puedes usar ahora, pero el teléfono no dejó guardarlo. Habrá que cargarlo otra vez.' : 'Ese archivo no es el manual de esta app.'; } e.target.value = ''; };
+$('m-quita').onclick = async () => { await Taller.quita(); cargaUi(); toast('Manual quitado de este teléfono.'); };
 $('recalls').innerHTML = KB.recalls.map(r => `<div class="item"><div class="row"><h3>${r.t}</h3><span class="tag ${r.u}">${r.n}</span></div><p>${r.d}</p></div>`).join('');
 $('fuses').innerHTML = KB.fuses.map(([t, L]) => `<details class="item"><summary><h3>${t}</h3></summary><table><tbody>${L.map(f => `<tr><td>${f[0]}</td><td>${f[1]}</td></tr>`).join('')}</tbody></table></details>`).join('');
 $('links').innerHTML = KB.links.map(l => `<li><a href="${l[1]}" target="_blank" rel="noopener">${l[0]}</a><br><span class="note">${l[2]}</span></li>`).join('');
@@ -746,11 +859,11 @@ let iaLista = false; const conIA = () => Asistente.mode() !== 'no' || (!iaLista 
 const askBtn = () => `<button data-askm>${conIA() ? 'Preguntarle a Claude' : 'Copiar pregunta y valores'}</button>`;
 $('x-copy').onclick = () => {
   if (link) return copyText(reading(), 'Valores en vivo copiados, sin tu VIN.');
-  const v = V0(), u = usaL() ? null : ultL(); copyText([`Lectura Cerebro Tahoe · ${u ? fechaH(u.d) : lect?.at || ''}`, 'Guardada, no en vivo.', ...Object.keys(SIG).filter(k => v[k] != null).map(k => `${SIG[k].name}: ${num(v[k], k)}`), u?.km ? `Odómetro: ${od(u.km)}` : ''].filter(Boolean).join('\n'), 'Última lectura copiada.');
+  const v = V0(), u = usaL() ? null : ultL(); copyText([`Lectura Tahoe LTZ · ${u ? fechaH(u.d) : lect?.at || ''}`, 'Guardada, no en vivo.', ...Object.keys(SIG).filter(k => v[k] != null).map(k => `${SIG[k].name}: ${num(v[k], k)}`), u?.km ? `Odómetro: ${od(u.km)}` : ''].filter(Boolean).join('\n'), 'Última lectura copiada.');
 };
 $('x-cmp').onclick = () => { location.hash = '#comparar'; };
 let med = null, MED = 60; // medición en curso: junta cada valor que llega y al final guarda el promedio
-function toma(k, v) { if (v != null) { const t = leida[k] = Date.now(); if (MOVIL.includes(k)) { const L = hist[k] ||= []; L.push({t, x:v}); while (L.length > 3 && L[0].t < t - VENT * 1000) L.shift(); } } reposo(); if (med && v != null && k !== 'fs') { const s = med.s[k] ||= [0, 0]; s[0] += v; s[1]++; } }
+function toma(k, v) { if (link && !demoOn && v != null) { const r = capta.toma(k, v, vals, Date.now()); if (r) huellaMas(r); } if (v != null) { const t = leida[k] = Date.now(); if (MOVIL.includes(k)) { const L = hist[k] ||= []; L.push({t, x:v}); while (L.length > 3 && L[0].t < t - VENT * 1000) L.shift(); } } reposo(); if (med && v != null && k !== 'fs') { const s = med.s[k] ||= [0, 0]; s[0] += v; s[1]++; } }
 const LADO = {a:'antes', b:'después'}, cmps = () => Object.entries(store.get('cmp', {})).sort((x, y) => y[1].at - x[1].at);
 const guardaC = (id, c) => { const L = {...store.get('cmp', {})}; if (c) L[id] = c; else delete L[id]; store.set('cmp', L); cmpUi(); };
 const malC = () => vals.speed > 0 ? 'Hazlo estacionado.' : vals.rpm == null || vals.rpm < 400 || vals.rpm > 1000 ? 'Deja el motor encendido, en ralentí.' : vals.ect == null || vals.ect < 80 ? ut('El motor debe pasar de 80 °C.') : '';
@@ -804,7 +917,7 @@ async function buscar(q) {
   const mine = ++mq; mRe = () => buscar(q); $('m-out').innerHTML = '<p class="note">Buscando…</p>'; await Taller.cargar(); if (mine !== mq) return;
   const P = Taller.piezas(q), L = Taller.buscar(q, 6);
   $('m-out').innerHTML = P.map(pieza).join('') + (L.length ? `<h2>En el manual</h2>` + L.map(x => `<div class="item"><p>${esc(Taller.trozo(x.t, q))}…</p>${pageBtn(x.n)}</div>`).join('') : '')
-    + (P.length || L.length ? '' : '<p>No lo encontré. Prueba con el nombre de la pieza.</p>') + `<div class="actions">${askBtn()}</div>` + (Taller.hay() ? '' : `<p class="note">Aquí ves la guía de piezas. El manual completo por páginas está en tu página privada, o en el <a href="${PDF}" target="_blank" rel="noopener">PDF</a>.</p>`);
+    + (P.length || L.length ? '' : '<p>No lo encontré. Prueba con el nombre de la pieza.</p>') + `<div class="actions">${askBtn()}</div>` + (Taller.hay() ? '' : `<p class="note">Aquí ves la guía de piezas. Para ver el manual por páginas, cárgalo abajo o abre el <a href="${PDF}" target="_blank" rel="noopener">PDF</a>.</p>`);
 }
 function chips() { $('m-chips').innerHTML = ['compartimiento', 'purga', 'varilla', 'transmision', 'filtro', 'bujias', 'o2', 'fusibles', 'gato'].map(id => `<button class="small" data-pieza="${id}">${Taller.P.find(p => p.id === id).t}</button>`).join(''); }
 async function verPieza(id) { const p = Taller.P.find(x => x.id === id); if (!p) return; $('m-q').value = p.t; location.hash = '#manual'; const mine = ++mq; await Taller.cargar(); if (mine === mq) (mRe = () => { $('m-out').innerHTML = pieza(p) + `<div class="actions">${askBtn()}</div>`; })(); }
@@ -831,7 +944,7 @@ if (window.claude?.use) touched = Sync.start({store, claude:window.claude, onSta
   $('use').value = store.get('use', 's');
   repUi(); escUi(); if (!run) { chat = store.get('chat', []); aiUi(); }
   if (!$('maint').contains(document.activeElement)) maint();
-  $('umb').value = store.get('umb', 25); repUi(); gasUi(); fillsUi(); tripsUi(); cmpUi(); paint();
+  $('umb').value = store.get('umb', 25); repUi(); gasUi(); fillsUi(); tripsUi(); cmpUi(); huellaUi(); paint();
 }});
 
 /* Inicio: el estado de la camioneta en tres respuestas */
@@ -847,6 +960,7 @@ function inicio() {
   else if (H) tarjeta('i-motor', 'a', 'Revisar', H.t, de, '#avanzado');
   else if (e === 'no') tarjeta('i-motor', 'n', '', link ? 'Leyendo el motor…' : 'Todavía sin lecturas', link ? '' : 'Conecta el adaptador para saber cómo está.', '#avanzado');
   else if (e === 'off' || e === 'cold') tarjeta('i-motor', 'n', '', e === 'off' ? 'Motor apagado' : 'Todavía calentando', de, '#avanzado');
+  else if (!demoOn && cambios().length) tarjeta('i-motor', 'a', 'Cambió', cambioT(cambios()[0]), 'Sigue en rango, pero no es lo normal en tu Tahoe.', '#comparar');
   else tarjeta('i-motor', 'v', 'Bien', 'Nada que atender ahora', de, '#avanzado');
   const a = autonomia();
   if (!a) tarjeta('i-gas', 'n', '', 'Falta el nivel del tanque', 'Conecta el adaptador: se lee solo.');
@@ -859,7 +973,7 @@ function inicio() {
 }
 
 /* Secciones: cinco abajo y, dentro de algunas, sus partes arriba */
-const SEC = [['Cerebro Tahoe', {tablero:'Inicio'}], ['Revisar', {avanzado:'Valores', escaner:'Códigos', sintomas:'Síntomas', comparar:'Comparar'}], ['Gasolina', {consumo:'Gasolina'}], ['Servicio', {mantenimiento:'Qué toca', aceite:'Aceite', historial:'Historial'}], ['Ayuda', {manual:'Manual', claude:'Claude', ficha:'Ficha'}]];
+const SEC = [['Tahoe LTZ', {tablero:'Estado', viaje:'Antes de viajar'}], ['Revisar', {avanzado:'Valores', escaner:'Códigos', sintomas:'Síntomas', comparar:'Comparar'}], ['Gasolina', {consumo:'Gasolina'}], ['Servicio', {mantenimiento:'Qué toca', aceite:'Aceite', historial:'Historial'}], ['Ayuda', {manual:'Manual', claude:'Claude', ficha:'Ficha'}]];
 const V = SEC.flatMap(s => Object.keys(s[1]));
 function actual() { const h = location.hash.slice(1); return h === 'claude' && !conIA() ? 'manual' : V.includes(h) ? h : 'tablero'; }
 function route() {
@@ -870,7 +984,7 @@ function route() {
 }
 let abrir = null; // lo que un atajo de Inicio debe dejar abierto al llegar
 $('v-tablero').addEventListener('click', e => { const a = e.target.closest('[data-abre]'); if (a) abrir = a.dataset.abre; });
-addEventListener('hashchange', () => { route(); if (actual() === 'aceite') aceiteUi(); if (actual() === 'comparar') cmpUi(); scrollTo(0, 0); paint(); if (abrir) { const d = $(abrir); abrir = null; d.open = true; d.scrollIntoView({block:'start'}); } });
+addEventListener('hashchange', () => { route(); if (actual() === 'aceite') aceiteUi(); if (actual() === 'comparar') { cmpUi(); huellaUi(); } if (actual() === 'manual') Taller.cargar().then(cargaUi); scrollTo(0, 0); paint(); if (abrir) { const d = $(abrir); abrir = null; d.open = true; d.scrollIntoView({block:'start'}); } });
 navigator.storage?.persist?.().catch(() => {}); // pide al navegador no borrar lo guardado
 // Copia pública: si hay una versión más nueva, la carga; conectado, solo avisa.
 async function alDia() {
@@ -878,5 +992,6 @@ async function alDia() {
     if (link || busyIo) return toast('Hay una versión nueva. Se carga la próxima vez que abras la app.'); sessionStorage.vista = v; location.replace(location.pathname + '?v=' + v + location.hash); await new Promise(() => {}); } catch {}
 }
 chips(); openTrip(); route(); intro(); state(); unidades(imperial); aiUi(); cmpUi(); Asistente.ready.then(() => { iaLista = true; aiUi(); route(); if (last) renderScan(); });
+if (actual() === 'manual') Taller.cargar().then(cargaUi);
 alDia().then(solo);
 }

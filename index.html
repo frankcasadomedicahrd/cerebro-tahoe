@@ -1,13 +1,14 @@
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8">
-<title>Cerebro Tahoe</title>
+<title>Tahoe LTZ 2016</title>
+<link rel="icon" href="logo.png"><link rel="apple-touch-icon" href="logo.png"><meta name="apple-mobile-web-app-title" content="Tahoe LTZ">
 <meta name="claude:search" content="Asistente de diagnóstico y mantenimiento para Chevrolet Tahoe 2016 4x4 5.3L V8. Muestra indicadores OBD-II en vivo, dice si cada valor está dentro o fuera de su rango, busca piezas y procedimientos en el manual con diagramas, guarda el historial de mantenimiento, mide el consumo y responde preguntas con Claude.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<link rel="stylesheet" href="style.css?v=15fd0f69">
+<link rel="stylesheet" href="style.css?v=88cd3062">
 </head><body>
 <header>
   <div class="wrap top">
-    <div><h1 id="titulo">Cerebro Tahoe</h1><p id="status">Sin conectar</p></div>
+    <div class="marca"><svg class="logo" viewBox="0 7.6 24 8.8" role="img" aria-label="Chevrolet"><path fill="#f7f8fa" d="M23.905 9.784H15.92V8.246a.157.157 0 00-.157-.158H8.238a.157.157 0 00-.157.158v1.538H2.358c-.087 0-.193.07-.237.158L.02 14.058c-.045.088-.011.157.077.157H8.08v1.54c0 .086.07.157.157.157h7.525c.087 0 .157-.07.157-.157v-1.54h5.723c.087 0 .193-.07.238-.157l2.1-4.116c.045-.087.011-.158-.076-.158"/><path fill="#d9a62e" d="M21.411 10.78l-1.244 2.437h-5.232v1.708H9.07v-1.708H2.595L3.84 10.78h5.232V9.073h5.864v1.707z"/></svg><div><h1 id="titulo">Tahoe LTZ</h1><p id="status">Sin conectar</p></div></div>
     <div class="hbtn"><button id="units"><span>km</span><span>mi</span></button><button id="connect" class="light">Conectar</button></div>
   </div>
   <nav id="tabs" aria-label="Secciones"><a href="#tablero"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 11 12 4l8.5 7M6 9.5V20h12V9.5"/></svg>Inicio</a><a href="#avanzado"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12.5h4l3-7 4 13 3-6h4"/></svg>Revisar</a><a href="#consumo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V5h9v15M3.5 20h12M7.5 8.5h4M14 11h2.5v5.5a1.75 1.75 0 0 0 3.5 0V9l-3-3"/></svg>Gasolina</a><a href="#mantenimiento"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6.5a4 4 0 0 1 5-1L17 8l.5 2 2 .5 2-2.500a4 4 0 0 1-5.500 5L9 20.500a2 2 0 0 1-3-3l7.500-7a4 4 0 0 1 1-4Z"/></svg>Servicio</a><a href="#manual"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M9.500 9.700a2.500 2.500 0 1 1 3.700 2.200c-.8.450-1.200 1-1.200 1.900M12 16.700v.1"/></svg>Ayuda</a></nav>
@@ -24,9 +25,15 @@
     <h2>Cómo está tu Tahoe</h2>
     <div class="cards"><a class="card" id="i-motor" href="#avanzado"><span class="cl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12.5h4l3-7 4 13 3-6h4"/></svg>Motor<span class="tag"></span></span><b></b><span class="cs"></span></a><a class="card" id="i-gas" href="#consumo"><span class="cl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V5h9v15M3.5 20h12M7.5 8.5h4M14 11h2.5v5.5a1.75 1.75 0 0 0 3.5 0V9l-3-3"/></svg>Gasolina<span class="tag"></span></span><b></b><span class="cs"></span></a><a class="card" id="i-serv" href="#mantenimiento"><span class="cl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6.5a4 4 0 0 1 5-1L17 8l.5 2 2 .5 2-2.500a4 4 0 0 1-5.500 5L9 20.500a2 2 0 0 1-3-3l7.500-7a4 4 0 0 1 1-4Z"/></svg>Servicio<span class="tag"></span></span><b></b><span class="cs"></span></a></div>
     <h2>Qué quieres hacer</h2>
-    <div class="quick"><a href="#escaner"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M7.500 12h9"/></svg>Escanear códigos</a><a href="#consumo" data-abre="fillbox"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V5h9v15M3.5 20h12M7.5 8.5h4M14 11h2.5v5.5a1.75 1.75 0 0 0 3.5 0V9l-3-3"/></svg>Anotar gasolina</a><a href="#historial" data-abre="r-form"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.500h9l3.500 3.500V20.500H6zM12 10v6M9 13h6"/></svg>Anotar un trabajo</a><a href="#sintomas"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.500" cy="10.500" r="6"/><path d="m15 15 5 5"/></svg>Buscar una falla</a></div>
+    <div class="quick"><a href="#viaje" class="largo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.500 12.500 9.500 17.500 19.500 6.500"/></svg>Chequeo antes de viajar</a><a href="#escaner"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M7.500 12h9"/></svg>Escanear códigos</a><a href="#consumo" data-abre="fillbox"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V5h9v15M3.5 20h12M7.5 8.5h4M14 11h2.5v5.5a1.75 1.75 0 0 0 3.5 0V9l-3-3"/></svg>Anotar gasolina</a><a href="#historial" data-abre="r-form"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.500h9l3.500 3.500V20.500H6zM12 10v6M9 13h6"/></svg>Anotar un trabajo</a><a href="#sintomas"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.500" cy="10.500" r="6"/><path d="m15 15 5 5"/></svg>Buscar una falla</a></div>
     <details class="sec" id="datos"><summary><h2>Todos los datos del motor</h2></summary><div id="tiles"></div>
     <p class="note">Las señales marcadas "GM" no son parte de la norma OBD-II. Compáralas con el tablero de la camioneta antes de confiar en ellas.</p></details>
+  </div></section>
+  <section id="v-viaje" hidden><div class="wrap">
+    <h2>Chequeo antes de viajar</h2><p>Con la Tahoe encendida, caliente y estacionada. Tarda alrededor de un minuto.</p>
+    <div class="actions"><button id="vi-go" class="ancha">Empezar chequeo</button></div>
+    <p id="vi-msg" class="note" role="status"></p><div id="vi-out"></div>
+    <h2>Revisa tú, con la mano</h2><p>La app no puede ver esto. <b id="vi-n"></b></p><div id="vi-mano"></div>
   </div></section>
   <section id="v-avanzado" hidden>
     <div class="dash"><div class="wrap"><p id="x-state"></p><h2 id="x-top" class="big"></h2><p id="x-sub"></p><ul id="x-do"></ul><div id="x-act" class="actions"></div></div></div>
@@ -42,6 +49,7 @@
       <p class="note">Los rangos marcados "orientativo" son práctica común de diagnóstico, no límites de GM. Confirma con el manual de taller antes de cambiar piezas.</p>
     </div></section>
   <section id="v-comparar" hidden><div class="wrap">
+    <h2>La huella de tu Tahoe</h2><div id="huella"></div>
     <h2>Antes y después</h2><p>Mide la camioneta antes y después de un cambio de aceite, un aditivo o una limpieza, y mira qué cambió.</p>
     <p id="c-prog" class="brain" role="status" hidden></p>
     <details class="sec prim" id="c-form"><summary><h2>Nueva comparación</h2></summary>
@@ -54,7 +62,8 @@
   <section id="v-manual" hidden><div class="wrap">
     <h2>¿Dónde está? ¿Cómo se hace?</h2>
     <form id="m-form" class="find"><label for="m-q" hidden>Buscar en el manual</label><input id="m-q" type="search" placeholder="Válvula de purga, cambiar una goma…" autocomplete="off"><button>Buscar</button></form>
-    <div id="m-chips" class="actions"></div><div id="m-out"></div></div></section>
+    <div id="m-chips" class="actions"></div><div id="m-out"></div>
+    <details class="sec" id="m-carga" hidden><summary><h2>Manual completo en este teléfono</h2></summary><p>Elige el archivo <b>manual-tahoe.bin</b> que te dio Claude. Se guarda solo en este teléfono y desde entonces la búsqueda enseña las páginas del manual con sus dibujos.</p><div class="actions"><label class="btn" for="m-file">Elegir archivo</label><input id="m-file" type="file" class="oculto"><button id="m-quita" class="small" hidden>Quitar manual</button></div><p id="m-est" class="note" role="status"></p></details></div></section>
   <section id="v-historial" hidden><div class="wrap">
     <h2>Historial de mantenimiento</h2><p id="repsum" class="note"></p>    <details class="item" id="r-form"><summary><h3>Agregar un trabajo</h3></summary>
       <label for="r-t">Qué se hizo</label><input id="r-t" maxlength="200" autocomplete="off">
@@ -105,8 +114,9 @@
     <input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false">
     <div id="codeout"></div></details>
       <details class="sec"><summary><h2>Prueba de batería</h2></summary>
-    <p>Mide con el motor apagado y luego encendido.</p>
-    <div class="actions"><button id="bat" class="small">Medir ahora</button></div><div id="batout" role="status"></div></details>
+    <p><b>Medir ahora</b> dice cómo está la carga en este momento. <b>Prueba de arranque</b> mira cuánto cae el voltaje al encender y si el alternador lo recupera.</p>
+    <p class="note">Para el arranque: motor apagado, encendido en ON, y mejor después de varias horas parada.</p>
+    <div class="actions"><button id="bat" class="small">Medir ahora</button><button id="arr" class="small">Prueba de arranque</button></div><div id="batout" role="status"></div></details>
       <details class="sec"><summary><h2>Escaneos anteriores</h2></summary><p id="escsum" class="note"></p>
     <div id="eschist"></div></details>
   </div></section>
@@ -135,13 +145,15 @@
     <details class="sec"><summary><h2>Qué aceite lleva</h2></summary><div id="ac-spec"></div></details>
   </div></section>
   <section id="v-ficha" hidden><div class="wrap">
+    <h2>Chevrolet Tahoe LTZ 2016</h2><p>4x4, motor 5.3L V8 L83, caja 6L80.</p><p>Chasis (VIN): <b id="vin"></b></p><div class="actions"><button id="vin-copy" class="small">Copiar chasis</button><a href="https://www.nhtsa.gov/recalls" target="_blank" rel="noopener">Ver sus recalls en NHTSA</a></div>
     <details class="sec"><summary><h2>Recalls de este modelo</h2></summary><p>Que aparezcan aquí no significa que tu VIN esté incluido. Compruébalo en NHTSA o con Santo Domingo Motors, representante de Chevrolet en el país. En los vehículos incluidos, la reparación es gratuita.</p><div id="recalls"></div></details>
       <details class="sec"><summary><h2>Capacidades y piezas</h2></summary><table id="specs"></table></details>
       <details class="sec"><summary><h2>Fusibles</h2></summary><p>El amperaje está grabado en cada fusible. Reemplázalo siempre por uno igual.</p><div id="fuses"></div></details>
+    <p class="note">App personal. No es oficial de Chevrolet ni de General Motors. El nombre y el logo son marcas de GM.</p>
       <details class="sec"><summary><h2>Manuales y fuentes</h2></summary><ul id="links"></ul></details>
       </div></section>
 </main>
 <footer class="wrap"><p id="sync" class="note" role="status">Los datos se guardan solo en este dispositivo.</p></footer>
 <dialog id="dlg"><div id="dlgbody"></div></dialog>
-<script src="obd.js?v=15fd0f69"></script><script src="transports.js?v=15fd0f69"></script><script src="data.js?v=15fd0f69"></script><script src="unidades.js?v=15fd0f69"></script><script src="fuel.js?v=15fd0f69"></script><script src="claude.js?v=15fd0f69"></script><script src="experto.js?v=15fd0f69"></script><script src="taller.js?v=15fd0f69"></script><script src="comparar.js?v=15fd0f69"></script><script src="sync.js?v=15fd0f69"></script><script src="app.js?v=15fd0f69"></script>
+<script src="obd.js?v=88cd3062"></script><script src="transports.js?v=88cd3062"></script><script src="data.js?v=88cd3062"></script><script src="unidades.js?v=88cd3062"></script><script src="fuel.js?v=88cd3062"></script><script src="claude.js?v=88cd3062"></script><script src="experto.js?v=88cd3062"></script><script src="taller.js?v=88cd3062"></script><script src="comparar.js?v=88cd3062"></script><script src="huella.js?v=88cd3062"></script><script src="sync.js?v=88cd3062"></script><script src="app.js?v=88cd3062"></script>
 </body></html>

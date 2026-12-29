@@ -77,11 +77,20 @@ const Taller = (() => {
   // Manual completo: solo existe en la página privada (manual.js). Aquí se busca por página.
   let man = null, idx = null, cargando = null;
   function cargar() {
-    return cargando ||= new Promise(ok => { if (typeof document === 'undefined') return ok(false); const s = document.createElement('script'); s.src = 'manual.js'; s.onload = () => { usar(window.MANUAL); ok(!!man); }; s.onerror = () => ok(false); document.head.append(s); });
+    return cargando ||= new Promise(ok => { if (typeof document === 'undefined') return ok(false); const s = document.createElement('script'); s.src = 'manual.js'; s.onload = () => { usar(window.MANUAL); ok(!!man); }; s.onerror = () => guardado().then(ok); document.head.append(s); });
   }
+  // Manual cargado por el dueño desde un archivo: 4 bytes con el largo del índice, el índice {m, p:{página:[inicio, largo]}} y las láminas webp.
+  let caja = null; const base = (modo, f) => new Promise((ok, no) => { const r = indexedDB.open('manual', 1); r.onupgradeneeded = () => r.result.createObjectStore('a'); r.onerror = () => no(r.error); r.onsuccess = () => { const t = r.result.transaction('a', modo), q = f(t.objectStore('a')); t.oncomplete = () => { r.result.close(); ok(q?.result); }; t.onerror = t.onabort = () => { r.result.close(); no(t.error || Error('sin espacio')); }; }; });
+  async function abre(buf) {
+    const n = new DataView(buf).getUint32(0), ini = 4 + n; if (n > 2e7 || ini > buf.byteLength) throw Error('no es el manual'); const j = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)));
+    if (!Array.isArray(j.m?.p) || !Array.isArray(j.m?.fig) || !j.p) throw Error('no es el manual'); caja = {buf, ini, p:j.p}; usar(j.m); return true;
+  }
+  const guardado = async () => { try { const b = await base('readonly', s => s.get('m')); return b ? await abre(b) : false; } catch { return false; } };
+  async function instala(file) { const b = await file.arrayBuffer(); await abre(b); await base('readwrite', s => s.put(b, 'm')); }
+  async function quita() { await base('readwrite', s => s.delete('m')); caja = man = idx = null; }
   // Las láminas vienen de 10 en 10 en p/N.js y se piden al mostrarlas.
   const paq = {};
-  function lamina(n) { const k = Math.floor(n / 10); return (paq[k] ||= new Promise((ok, no) => { const s = document.createElement('script'); s.src = `p/${k}.js`; s.onload = ok; s.onerror = () => { delete paq[k]; no(Error('sin lámina')); }; document.head.append(s); })).then(() => 'data:image/webp;base64,' + window.PAG[n]); }
+  function lamina(n) { if (caja) { const q = caja.p[n]; return q ? Promise.resolve(URL.createObjectURL(new Blob([new Uint8Array(caja.buf, caja.ini + q[0], q[1])], {type:'image/webp'}))) : Promise.reject(Error('sin lámina')); } const k = Math.floor(n / 10); return (paq[k] ||= new Promise((ok, no) => { const s = document.createElement('script'); s.src = `p/${k}.js`; s.onload = ok; s.onerror = () => { delete paq[k]; no(Error('sin lámina')); }; document.head.append(s); })).then(() => 'data:image/webp;base64,' + window.PAG[n]); }
   function usar(m) { if (!m) return; man = m; idx = m.p.map(t => { const c = {}; let n = 0; for (const w of norm(t).split(/[^a-z0-9]+/)) if (w.length > 2) { const k = st(SIN[w] || w); c[k] = (c[k] || 0) + 1; n++; } return {c, n, toc:(t.match(/\. \. \./g) || []).length > 5}; }); }
   function buscar(q, max = 6) {
     if (!man) return [];
@@ -93,6 +102,6 @@ const Taller = (() => {
   }
   function trozo(t, q) { const W = words(q).map(w => st(SIN[w] || w)), L = t.split('\n'), s = L.map((l, i) => W.filter(w => norm(l).includes(w)).length), i = Math.max(0, s.indexOf(Math.max(...s))); return L.slice(i, i + 5).join(' ').slice(0, 220); }
   const guia = () => P.map(x => `${x.t}: ${x.w} ${x.h.join(' ')}${x.p.length ? ` [págs. ${x.p.join(', ')}]` : ' (no está en el manual del propietario)'}${x.f ? ` figura=${x.f[0]}${x.f[1] ? '/' + [].concat(x.f[1]).join('+') : ''}` : ''}`).join('\n');
-  return {P, fig, FIG, M, piezas, buscar, trozo, cargar, usar, lamina, hay:() => !!man, tieneFig:n => !!man?.fig.includes(n), total:() => man?.p.length || 517, guia};
+  return {P, fig, FIG, M, piezas, buscar, trozo, cargar, usar, lamina, instala, quita, mia:() => !!caja, hay:() => !!man, tieneFig:n => !!man?.fig.includes(n), total:() => man?.p.length || 517, guia};
 })();
 if (typeof module !== 'undefined') module.exports = Taller;

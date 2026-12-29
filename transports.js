@@ -13,7 +13,8 @@ const Transports = (() => {
   }
   const limit = (p, ms, msg) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(Error(msg)), ms); })]).finally(() => clearTimeout(t)); };
   const EXTRA = ['6e400001-b5a3-f393-e0a9-e50e24dcca9e', '49535343-fe7d-4ae5-8fa9-9fafd205e455', '0000ae30-0000-1000-8000-00805f9b34fb', '0000fee7-0000-1000-8000-00805f9b34fb', '0000ff00-0000-1000-8000-00805f9b34fb'];
-  function webBluetooth(step = () => {}, ms = 1) {
+  let ultimo = null; // adaptador ya elegido: se puede volver a enlazar sin abrir la lista
+  function webBluetooth(step = () => {}, ms = 1, otra = false) {
     let dev, tx;
     const canW = c => c.properties?.write || c.properties?.writeWithoutResponse;
     // Otros adaptadores: busca en los servicios una característica que avise y otra que reciba.
@@ -28,9 +29,9 @@ const Transports = (() => {
       }
     }
     return {async open(onData, onClose) {
-      step('Abriendo la lista de Bluetooth');
-      dev = await limit(navigator.bluetooth.requestDevice({acceptAllDevices:true, optionalServices:[...UART.map(u => full(u[0])), ...EXTRA]}), 60000 * ms, 'La lista de Bluetooth no respondió. Si no llegó a aparecer, este navegador no deja usar Bluetooth dentro de claude.ai.');
-      step('Elegido: ' + (dev.name || 'sin nombre'));
+      step(otra ? 'Volviendo a enlazar' : 'Abriendo la lista de Bluetooth');
+      dev = otra && ultimo || await limit(navigator.bluetooth.requestDevice({acceptAllDevices:true, optionalServices:[...UART.map(u => full(u[0])), ...EXTRA]}), 60000 * ms, 'La lista de Bluetooth no respondió. Si no llegó a aparecer, este navegador no deja usar Bluetooth dentro de claude.ai.');
+      ultimo = dev; step('Elegido: ' + (dev.name || 'sin nombre'));
       dev.addEventListener?.('gattserverdisconnected', () => onClose('Se perdió la conexión'));
       const srv = await limit(dev.gatt.connect(), 20000 * ms, 'El adaptador no aceptó la conexión. Cierra otras apps de escáner, desenchúfalo diez segundos y prueba otra vez.');
       step('Enlazado. Buscando el canal de datos');
@@ -43,6 +44,7 @@ const Transports = (() => {
       const td = new TextDecoder();
       rx.addEventListener('characteristicvaluechanged', e => onData(td.decode(e.target.value)));
       await limit(rx.startNotifications(), 8000 * ms, 'El adaptador no activó el envío de datos.');
+      if (otra) await new Promise(r => setTimeout(r, 700)); // deja pasar respuestas atrasadas de antes de la caída
       step('Canal abierto. Hablando con el ELM');
     }, async send(s) {
       const b = new TextEncoder().encode(s);
@@ -75,6 +77,6 @@ const Transports = (() => {
     }
     return {async open(d) { on = d; }, send(s) { const c = s.trim(); setTimeout(() => on(reply(c) + '\r\r>'), 25); }, close() { on = () => {}; }};
   }
-  return {android, webBluetooth, demo, isAndroidApp:() => typeof Native !== 'undefined', hasWebBt:() => !!navigator.bluetooth};
+  return {puedeVolver:() => !!ultimo, android, webBluetooth, demo, isAndroidApp:() => typeof Native !== 'undefined', hasWebBt:() => !!navigator.bluetooth};
 })();
 if (typeof module !== 'undefined') module.exports = Transports;

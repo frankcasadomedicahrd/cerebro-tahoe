@@ -48,7 +48,8 @@ function paint() {
   if (!$('v-avanzado').hidden) experto();
   if (!$('v-tablero').hidden) inicio();
   coach();
-  const h = link ? firmes('B', Brain.live(asienta(vals))).filter(a => a.u !== 'v').map(a => `<div class="alert ${a.u}"><div class="wrap"><b>${a.t}</b>${a.d}</div></div>`).join('') : '';
+  const A = link ? firmes('B', Brain.live(asienta(vals))).filter(a => a.u !== 'v') : [], h = A.map(a => `<div class="alert ${a.u}"><div class="wrap"><b>${a.t}</b>${a.d}</div></div>`).join('');
+  if (link && !demoOn) suena([...A, ...hall(vals)]);
   if ($('alerts').innerHTML !== h) $('alerts').innerHTML = h; // evita repetir el aviso a lectores de pantalla
 }
 const cx = t => { $('connect').textContent = t; $('connect2').textContent = t === 'Conectar' ? 'Conectar el adaptador' : t; };
@@ -69,14 +70,14 @@ async function start(io, demo) {
   steps = []; stepAt = Date.now(); if (demo) diag(); else { let top = false; try { top = window.top === window; } catch {} steps.push(`Navegador: ${navigator.userAgent}`, `Página ${top ? 'principal' : 'dentro de otra'}; Bluetooth: ${navigator.bluetooth ? Object.getOwnPropertyNames(Object.getPrototypeOf(navigator.bluetooth)).concat(Object.keys(navigator.bluetooth)).join(' ').slice(0, 200) : 'no'}`); } $('status').textContent = 'Conectando…'; $('startmsg').textContent = 'Conectando. Puede tardar unos segundos.';
   const l = new OBD.Link(io);
   try {
-    await io.open(s => l.onData(s), m => { if (session === me) { disconnect(); intro(m || 'Se perdió la conexión.'); } });
+    await io.open(s => l.onData(s), m => { if (session === me) { disconnect(); if (demo || !volver()) intro(m || 'Se perdió la conexión.'); } });
     const id = await l.init();
     if (session !== me) { io.close(); return; }
     busyIo = null; if (!demo) step('Conectado: ' + id);
-    link = l; demoOn = demo; vals = {}; seen = {}; dur = {}; leida = {}; hist = {}; fase = null; last = null; nivS = sube = null; golpe = null; renderScan(); openTrip(); state(demo ? 'Demostración' : 'Conectado'); paint(); if (!demo) readOdo(l); loop(l);
+    link = l; demoOn = demo; vals = {}; seen = {}; dur = {}; leida = {}; hist = {}; fase = null; tocado = {}; ultPito = 0; vela(); last = null; nivS = sube = null; golpe = null; renderScan(); openTrip(); state(demo ? 'Demostración' : 'Conectado'); paint(); if (!demo) readOdo(l); loop(l);
   } catch (e) { l.closed = true; try { io.close(); } catch {} if (session === me) { busyIo = null; if (!demo) diag(e.message); state(); intro(e.message); } }
 }
-function disconnect() { session++; if (link && !demoOn) flush(); if (link) { link.closed = true; link.io.close(); } link = null; nivS = sube = null; vals = {}; if (demoOn) { last = null; renderScan(); } demoOn = false; openTrip(); state(); paint(); }
+function disconnect() { session++; if (link && !demoOn) flush(); if (link) { link.closed = true; link.io.close(); } link = null; duerme(); nivS = sube = null; vals = {}; if (demoOn) { last = null; renderScan(); } demoOn = false; openTrip(); state(); paint(); }
 async function loop(l) {
   const slow = [...DIALS.map(d => d[0]), ...TILES, 'lam', 'eth'].filter(k => !SIG[k].fast); let i = 0, fails = 0;
   while (link === l) {
@@ -84,7 +85,7 @@ async function loop(l) {
     for (const k of ks) {
       if (link !== l) return;
       try { const v = await lock(() => link === l ? l.read(k) : null); if (link !== l) return; if (k === 'rpm' && v >= 300 !== vals.rpm >= 300) for (const x of ['oilp', 'volt', 'map', 'maf', 'rail', 'load', 'tps']) { vals[x] = null; delete hist[x]; } vals[k] = v; toma(k, v); fails = 0; }
-      catch (e) { vals[k] = null; if (++fails > 5 && link === l) { disconnect(); intro('El adaptador dejó de responder. Vuelve a conectar.'); return; } }
+      catch (e) { vals[k] = null; if (++fails > 5 && link === l) { const d = demoOn; disconnect(); if (d || !volver()) intro('El adaptador dejó de responder. Vuelve a conectar.'); return; } }
     }
     track(); vistos(); paint(); await new Promise(r => setTimeout(r, 60));
   }
@@ -102,7 +103,22 @@ $('dlg').addEventListener('click', e => { if (e.target.closest('[data-x]')) $('d
 $('dlg').addEventListener('close', () => { if (Transports.isAndroidApp()) Native.stopScan(); });
 $('connect2').hidden = !(Transports.isAndroidApp() || Transports.hasWebBt()); if ($('connect2').hidden) document.querySelector('.cards').after($('start')); // sin Bluetooth aquí, primero el estado
 $('connect2').onclick = () => $('connect').click();
+// Si la conexión se cae sin que la cortes, vuelve al mismo adaptador. En segundo plano iPhone detiene la página: se intenta al regresar.
+let pend = false, intentos = 0, tVuelve = 0, volviendo = false;
+const REINTENTO = {max:6, ms:3000}, dejar = () => { pend = false; intentos = 0; clearTimeout(tVuelve); };
+function volver() {
+  if (Transports.isAndroidApp() || !Transports.puedeVolver()) return false;
+  pend = true; if (volviendo) return true; clearTimeout(tVuelve);
+  if (document.hidden) { intro('Conexión en pausa. Se reconecta al volver a esta pantalla.'); return true; }
+  if (intentos >= REINTENTO.max) { dejar(); intro('No pude reconectar. Comprueba que el vehículo esté encendido y pulsa Conectar.'); return true; }
+  intentos++; volviendo = true; (async () => {
+    try { await start(Transports.webBluetooth(step, 1, true), false); } finally { volviendo = false; }
+    if (link) { dejar(); toast('Conexión recuperada.'); } else if (pend) { if (!document.hidden) intro('Se cayó la conexión. Reintentando…'); tVuelve = setTimeout(volver, REINTENTO.ms * intentos); }
+  })(); return true;
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && pend && !link) { intentos = 0; volver(); } });
 $('connect').onclick = () => {
+  dejar();
   if (busyIo) { const io = busyIo; busyIo = null; session++; try { io.close(); } catch {} diag('cancelado'); state(); return intro('Conexión cancelada.'); }
   if (link) { disconnect(); return intro(); }
   if (!Transports.isAndroidApp()) { if (Transports.hasWebBt()) return start(Transports.webBluetooth(step), false); if (apple) return dialog('<h2>Datos en vivo en iPhone y iPad</h2><p>Safari no permite que las páginas usen Bluetooth. Instala <b>Bluefy</b>, gratis en la App Store, y abre esta página ahí. El adaptador debe ser Bluetooth LE: los de Wi-Fi y Bluetooth clásico no funcionan desde una página web.</p>' + closeBtn); return dialog('<h2>Falta la app Android</h2><p>Este navegador no puede hablar con el adaptador. Instala el archivo <b>CerebroTahoe.apk</b> en un teléfono Android, o prueba la demostración.</p>' + closeBtn); }
@@ -621,6 +637,25 @@ function valor(k, v) { // lo que se debe juzgar ahora; null: todavía no se sabe
   const m = media(k); return m != null ? m : malo(de(x)) ? null : x;
 }
 const asienta = v => link && !demoOn ? Object.fromEntries(Object.entries(v).map(([k]) => [k, valor(k, v)])) : v;
+// Pitidos: uno por aviso nuevo; en peligro, tres, y se repiten mientras siga. El navegador solo deja sonar después de un toque.
+let audio = null, tocado = {}, ultPito = 0, despierta = null; const sonOn = () => store.get('son', true);
+function abreAudio() { try { const C = window.AudioContext || window.webkitAudioContext; if (!C) return; audio ||= new C(); if (audio.state !== 'running') audio.resume()?.catch?.(() => {}); } catch {} }
+function pita(c) {
+  abreAudio(); if (!audio) return; try { navigator.vibrate?.(c === 'r' ? [250, 120, 250, 120, 250] : 200); } catch {}
+  for (let i = 0; i < (c === 'r' ? 3 : 1); i++) { const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + .05 + i * .32; o.type = 'square'; o.frequency.value = c === 'r' ? 1250 : 850; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.35, t + .02); g.gain.setValueAtTime(.35, t + .2); g.gain.exponentialRampToValueAtTime(.0001, t + .24); o.connect(g).connect(audio.destination); o.start(t); o.stop(t + .26); }
+}
+function suena(L) {
+  if (!sonOn() || !L.length) return; const t = Date.now(), R = L.some(h => h.c === 'r'), nuevo = L.filter(h => !(t - tocado[h.c + h.t] < 6e5)), rojo = nuevo.some(h => h.c === 'r');
+  if (R ? !rojo && t - ultPito < 2e4 : !nuevo.length || t - ultPito < 5000) return;
+  for (const h of L) tocado[h.c + h.t] ||= 0; for (const h of nuevo) tocado[h.c + h.t] = t; ultPito = t; pita(R ? 'r' : 'a');
+}
+const sonUi = () => document.querySelectorAll('[data-son]').forEach(b => { b.textContent = sonOn() ? 'Pitido de alertas: sí' : 'Pitido de alertas: no'; b.setAttribute('aria-pressed', sonOn()); });
+document.querySelectorAll('[data-son]').forEach(b => b.onclick = () => { store.set('son', !sonOn()); sonUi(); if (sonOn()) { pita('a'); toast(audio ? 'Así suena una alerta. Si no lo oyes, sube el volumen y quita el modo silencio.' : 'Este navegador no puede emitir sonidos.'); } }); sonUi();
+document.addEventListener('click', () => { if (sonOn() && audio?.state !== 'running') abreAudio(); }, true);
+const tenue = x => { try { navigator.bluetooth?.setScreenDimEnabled?.(x); } catch {} }; // propio de Bluefy
+async function vela() { if (link && !document.hidden) tenue(false); try { if (link && !document.hidden && !despierta) { despierta = await navigator.wakeLock?.request('screen') || null; despierta?.addEventListener('release', () => { despierta = null; }); if (!link) duerme(); } } catch {} } // pantalla encendida mientras haya conexión
+function duerme() { tenue(true); try { despierta?.release(); } catch {} despierta = null; }
+document.addEventListener('visibilitychange', vela);
 const hall = v => firmes('H', Experto.hallazgos(asienta(v)).filter(h => h.k !== 'rpm' || !espera('rpm')));
 function juz(k, v) { if (v[k] != null && espera(k)) return {c:'n', t:'Estabilizando'}; const x = valor(k, v); if (v[k] != null && x == null) return {c:'n', t:'Observando'}; const j = Experto.juicio(k, {...v, [k]:x}), mal = malo(j), F = firmes('j' + k, mal ? [{...j, ya:Experto.urge(k, j.c)}] : []); return F[0] && link && !demoOn ? F[0] : mal && link && !demoOn ? {c:'v', tol:1, t:'Momentáneo'} : !mal && x !== v[k] && malo(Experto.juicio(k, v)) ? {c:'v', tol:1, t:'Variación normal'} : j; }
 let seen = {}, lect = store.get('lect', null), mixD = {}, xBuilt = '';

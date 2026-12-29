@@ -237,7 +237,10 @@ const RF = ['t', 'd', 'km', 'cost', 'who', 'until', 'note'];
 function repUi() {
   const L = reps(), sum = l => l.reduce((s, [, r]) => s + (+r.cost || 0), 0), years = [...new Set(L.map(([, r]) => r.d.slice(0, 4)))];
   $('reps').innerHTML = years.map(y => { const Y = L.filter(([, r]) => r.d.startsWith(y)); return `<div class="row grp"><h3>${esc(y)}</h3>${sum(Y) ? `<span>${rd(sum(Y))}</span>` : ''}</div>` + Y.map(([id, r]) => `<div class="item"><div class="row"><h3>${esc(r.t)}</h3>${r.cost ? `<span class="tag">${rd(+r.cost)}</span>` : ''}</div><p>${esc(dia(r.d))} · ${r.km ? (+r.km).toLocaleString('es-DO') + ' km' : '<span class="tag a">falta el kilometraje</span>'}${r.who ? ' · ' + esc(r.who) : ''}</p>${r.note ? `<p>${esc(r.note)}</p>` : ''}${r.until ? `<p class="note">${r.until >= today() ? 'Garantía hasta el' : 'Garantía vencida el'} ${esc(dia(r.until))}</p>` : ''}<div class="actions"><button class="small" data-ed="${esc(id)}">Editar</button><button class="small" data-rep="${esc(id)}">Quitar</button></div></div>`).join(''); }).join('') || '<p>Todavía no hay trabajos en esta página. Agrégalos arriba, o cópialos desde tu página privada y pégalos aquí.</p>';
-  $('repsum').textContent = L.length ? `${L.length} ${L.length === 1 ? 'trabajo' : 'trabajos'}${sum(L) ? `, ${rd(sum(L))} en total` : ''}.` : '';
+  $('repsum').textContent = L.length ? `${L.length} ${L.length === 1 ? 'trabajo' : 'trabajos'}${sum(L) ? `, ${rd(sum(L))} en total` : ''}.` : ''; ultimosUi();
+}
+function ultimosUi() {
+  const L = reps(); $('ultimos').innerHTML = L.length ? L.slice(0, 4).map(([, r]) => `<div class="item"><div class="row"><h3>${esc(r.t)}</h3>${r.cost ? `<span class="tag">${rd(+r.cost)}</span>` : ''}</div><p>${esc(dia(r.d))}${r.km ? ` · ${(+r.km).toLocaleString('es-DO')} km` : ''}${r.who ? ' · ' + esc(r.who) : ''}</p></div>`).join('') + (L.length > 4 ? `<p class="note">Y ${L.length - 4} más en el historial.</p>` : '') : '<p>Todavía no hay trabajos en este dispositivo. Pega tu historial o agrégalos a mano.</p>';
 }
 function repForm(id) { editing = id; const r = id ? store.get('rep', {})[id] : {d:today()}; RF.forEach(k => { $('r-' + k).value = r[k] ?? ''; }); $('r-cancel').hidden = !id; $('r-form').querySelector('h3').textContent = id ? 'Editar trabajo' : 'Agregar un trabajo'; $('r-form').open = !!id; if (id) $('r-form').scrollIntoView({block:'start'}); }
 $('reps').onclick = e => {
@@ -251,7 +254,7 @@ $('r-add').onclick = () => {
   store.set('rep', {...store.get('rep', {}), [editing || Date.now().toString(36)]:r}); repForm(null); repUi(); toast('Guardado en el historial.');
 };
 $('h-copy').onclick = () => copyText('HISTORIAL-TAHOE ' + JSON.stringify({rep:store.get('rep', {}), log:store.get('log', {}), esc:store.get('esc', {}), odo:odo()}), 'Historial copiado.');
-$('h-paste').onclick = () => dialog('<h2>Pegar historial</h2><p>Incluye mantenimiento y escaneos.</p><label for="h-txt">Texto copiado</label><textarea id="h-txt" rows="5"></textarea><p class="actions"><button data-hp>Agregar</button>' + closeBtn + '</p>');
+$('s-paste').onclick = $('h-paste').onclick = () => dialog('<h2>Pegar historial</h2><p>Incluye mantenimiento y escaneos.</p><label for="h-txt">Texto copiado</label><textarea id="h-txt" rows="5"></textarea><p class="actions"><button data-hp>Agregar</button>' + closeBtn + '</p>');
 $('dlgbody').addEventListener('click', e => {
   if (!('hp' in e.target.dataset)) return;
   try {

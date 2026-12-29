@@ -48,7 +48,7 @@ function paint() {
   if (!$('v-avanzado').hidden) experto();
   if (!$('v-tablero').hidden) inicio();
   coach();
-  const h = link ? Brain.live(vals).filter(a => a.u !== 'v').map(a => `<div class="alert ${a.u}"><div class="wrap"><b>${a.t}</b>${a.d}</div></div>`).join('') : '';
+  const h = link ? firmes('B', Brain.live(vals)).filter(a => a.u !== 'v').map(a => `<div class="alert ${a.u}"><div class="wrap"><b>${a.t}</b>${a.d}</div></div>`).join('') : '';
   if ($('alerts').innerHTML !== h) $('alerts').innerHTML = h; // evita repetir el aviso a lectores de pantalla
 }
 const cx = t => { $('connect').textContent = t; $('connect2').textContent = t === 'Conectar' ? 'Conectar el adaptador' : t; };
@@ -73,7 +73,7 @@ async function start(io, demo) {
     const id = await l.init();
     if (session !== me) { io.close(); return; }
     busyIo = null; if (!demo) step('Conectado: ' + id);
-    link = l; demoOn = demo; vals = {}; seen = {}; last = null; nivS = sube = null; golpe = null; renderScan(); openTrip(); state(demo ? 'Demostración' : 'Conectado'); paint(); if (!demo) readOdo(l); loop(l);
+    link = l; demoOn = demo; vals = {}; seen = {}; dur = {}; last = null; nivS = sube = null; golpe = null; renderScan(); openTrip(); state(demo ? 'Demostración' : 'Conectado'); paint(); if (!demo) readOdo(l); loop(l);
   } catch (e) { l.closed = true; try { io.close(); } catch {} if (session === me) { busyIo = null; if (!demo) diag(e.message); state(); intro(e.message); } }
 }
 function disconnect() { session++; if (link && !demoOn) flush(); if (link) { link.closed = true; link.io.close(); } link = null; nivS = sube = null; vals = {}; if (demoOn) { last = null; renderScan(); } demoOn = false; openTrip(); state(); paint(); }
@@ -83,7 +83,7 @@ async function loop(l) {
     const ks = ['rpm', 'speed', l.has('frate') ? 'frate' : 'maf', 'fs', slow[i++ % slow.length]];
     for (const k of ks) {
       if (link !== l) return;
-      try { const v = await lock(() => link === l ? l.read(k) : null); if (link !== l) return; vals[k] = v; toma(k, v); fails = 0; }
+      try { const v = await lock(() => link === l ? l.read(k) : null); if (link !== l) return; if (k === 'rpm' && v >= 300 !== vals.rpm >= 300) for (const x of ['oilp', 'volt', 'map', 'maf', 'rail', 'load', 'tps']) vals[x] = null; vals[k] = v; toma(k, v); fails = 0; }
       catch (e) { vals[k] = null; if (++fails > 5 && link === l) { disconnect(); intro('El adaptador dejó de responder. Vuelve a conectar.'); return; } }
     }
     track(); vistos(); paint(); await new Promise(r => setTimeout(r, 60));
@@ -593,11 +593,21 @@ $('ai-new').onclick = () => { const r = run; run = null; r?.abort(); chat = []; 
 $('ask').onclick = () => { location.hash = '#claude'; $('ai-q').value = 'Explícame estos códigos: causa más probable y qué pruebas hago primero.'; };
 
 /* Modo avanzado */
+// En vivo, un aviso sale si el problema se mantiene y se va cuando el valor lleva un rato bien. Los urgentes salen al instante.
+let dur = {}; const ESPERA = {a:30, r:10, fuera:10};
+function firmes(n, L) {
+  if (!link || demoOn) return L; const D = dur[n] ||= {}, t = Date.now(), s = x => (t - x) / 1000;
+  for (const h of L) { const id = h.c + h.t; D[id] = {de:D[id]?.de ?? t, ult:t, h, ok:D[id]?.ok}; const d = D[id]; if (h.ya || s(d.de) >= ESPERA[h.c]) d.ok = true; }
+  for (const id in D) if (s(D[id].ult) >= ESPERA.fuera) delete D[id];
+  return Object.values(D).filter(d => d.ok).map(d => d.h).sort((a, b) => (b.c === 'r') - (a.c === 'r'));
+}
+const hall = v => firmes('H', Experto.hallazgos(v));
+function juz(k, v) { const j = Experto.juicio(k, v), mal = j.c === 'a' || j.c === 'r', F = firmes('j' + k, mal ? [{...j, ya:Experto.urge(k, j.c)}] : []); return F[0] && link && !demoOn ? F[0] : mal && link && !demoOn ? {c:'v', tol:1, t:'Momentáneo'} : j; }
 let seen = {}, lect = store.get('lect', null), mixD = {}, xBuilt = '';
 // Sin conexión manda la última lectura guardada, la misma que resume Inicio; la recién pegada se ve hasta cerrar.
 let pegada = false; const ultL = () => escs().find(([, r]) => Object.keys(r.v || {}).length)?.[1], usaL = () => !!lect && (pegada || !ultL());
 const V0 = () => link ? vals : usaL() ? lect.vals : ultL()?.v || {};
-function vistos() { for (const k in Experto.S) { const x = vals[k]; if (x != null) { const s = seen[k] ||= [x, x]; if (x < s[0]) s[0] = x; if (x > s[1]) s[1] = x; } } }
+function vistos() { for (const k in Experto.S) { const x = vals[k]; if (x != null) { const s = seen[k] ||= [x, x]; if (x < s[0]) s[0] = x; if (x > s[1]) s[1] = x; } juz(k, vals); } hall(vals); }
 const num = (x, k) => { const [n, u] = conv(x, SIG[k].u); return dec(n, u, k === 'lam' ? 2 : SIG[k].d ?? 0) + (u ? ' ' + u : ''); };
 const piezaBtn = id => { const p = Taller.P.find(x => x.id === id); return p ? `<button class="small" data-pieza="${id}">Ver: ${p.t}</button>` : ''; };
 const pageBtn = n => n >= 0 && n < Taller.total() ? `<button class="small pg" data-pg="${n}">Manual, pág. ${n}</button>` : `pág. ${n}`;
@@ -605,28 +615,28 @@ const lamina = n => `<button class="lam" data-pg="${n}" aria-label="Ampliar la p
 function filas() { // se arma una vez; luego solo cambian los números, para no cerrar lo que tengas abierto
   $('x-rows').innerHTML = Experto.GRUPOS.map(g => `<details class="sec gru" data-g="${g}"><summary><h2>${g}</h2><span class="tag"></span></summary>` + Experto.ORDEN.filter(k => Experto.S[k].g === g).map(k => { const s = Experto.S[k], R = Object.entries(s.r).filter(([, r]) => r), same = R.length > 2 && R.every(([, r]) => r + '' === R[0][1] + '');
     return `<details class="item sig" data-k="${k}"><summary><div class="sg"><div class="row"><h3>${SIG[k].name}</h3><span class="tag"></span></div><div class="row"><span class="num"></span><span class="rng"></span></div><div class="gauge" aria-hidden="true"><i></i><b hidden></b></div></div></summary>
-    <p class="msg"></p><ul class="lims">${(same ? [['', R[0][1]]] : R).map(([e, r]) => `<li>${e ? Experto.EST[e][0].toUpperCase() + Experto.EST[e].slice(1) + ': ' : 'Normal: '}mínimo ${num(r[0], k)}, máximo ${num(r[1], k)}</li>`).join('')}${s.tol ? `<li>Tolerable, sin aviso: ${num(s.tol[0], k)} a ${num(s.tol[1], k)}</li>` : ''}${s.peligro ? `<li>Peligro: ${[s.peligro[0] != null && num(s.peligro[0], k) + ' o menos', s.peligro[1] != null && num(s.peligro[1], k) + ' o más'].filter(Boolean).join('; ')}</li>` : ''}<li class="visto"></li></ul>${s.nota ? `<p>${ut(s.nota)}</p>` : ''}
+    <p class="msg"></p><ul class="lims">${(same ? [['', R[0][1]]] : R).map(([e, r]) => `<li>${e ? Experto.EST[e][0].toUpperCase() + Experto.EST[e].slice(1) + ': ' : 'Normal: '}mínimo ${num(r[0], k)}, máximo ${num(r[1], k)}</li>`).join('')}${(Array.isArray(s.tol) ? [['', s.tol]] : Object.entries(s.tol || {})).map(([e, m]) => `<li>Tolerable, sin aviso${e ? ` (${Experto.EST[e]})` : ''}: ${m[0] == null ? `hasta ${num(m[1], k)}` : m[1] == null ? `desde ${num(m[0], k)}` : `${num(m[0], k)} a ${num(m[1], k)}`}</li>`).join('')}${s.peligro ? `<li>Peligro: ${[s.peligro[0] != null && num(s.peligro[0], k) + ' o menos', s.peligro[1] != null && num(s.peligro[1], k) + ' o más'].filter(Boolean).join('; ')}</li>` : ''}<li class="visto"></li></ul>${s.nota ? `<p>${ut(s.nota)}</p>` : ''}
     ${['low', 'high'].map(d => s[d][1].length ? `<p><b>Si está ${d === 'low' ? 'bajo' : 'alto'}</b></p><ul>${li(s[d][1])}</ul>` : '').join('')}<div class="actions">${s.part ? piezaBtn(s.part) : ''}${s.page ? pageBtn(s.page) : ''}</div><p class="note">Fuente del rango: ${Experto.SRC[s.src]}.</p></details>`; }).join('') + '</details>').join('');
   xBuilt = String(imperial);
 }
 function experto() {
   if (xBuilt !== String(imperial)) filas();
-  const v = V0(), e = Experto.estado(v), H = Experto.hallazgos(v), n = {v:0, a:0, r:0, n:0};
+  const v = V0(), e = Experto.estado(v), H = hall(v), n = {v:0, a:0, r:0, n:0, t:0};
   document.querySelectorAll('.sig').forEach(el => {
-    const k = el.dataset.k, s = Experto.S[k], x = v[k], j = Experto.juicio(k, v), r = Experto.rango(k, v) || s.r.idle || Object.values(s.r).find(Boolean), q = c => el.querySelector(c), pc = y => Math.min(100, Math.max(0, (y - s.esc[0]) / (s.esc[1] - s.esc[0]) * 100));
-    if (x != null) n[j.c]++; q('.tag').textContent = j.t; q('.tag').className = 'tag ' + j.c; q('.num').textContent = x == null ? '–' : num(x, k);
+    const k = el.dataset.k, s = Experto.S[k], x = v[k], j = juz(k, v), r = Experto.rango(k, v) || s.r.idle || Object.values(s.r).find(Boolean), q = c => el.querySelector(c), pc = y => Math.min(100, Math.max(0, (y - s.esc[0]) / (s.esc[1] - s.esc[0]) * 100));
+    if (x != null) n[j.tol ? 't' : j.c]++; q('.tag').textContent = j.t; q('.tag').className = 'tag ' + j.c; q('.num').textContent = x == null ? '–' : num(x, k);
     q('.rng').textContent = `Normal: ${num(r[0], k)} a ${num(r[1], k)}`; q('.gauge i').style.cssText = `left:${pc(r[0])}%;width:${pc(r[1]) - pc(r[0])}%`;
     const b = q('.gauge b'); b.hidden = x == null; if (x != null) { b.style.left = pc(x) + '%'; b.className = j.c; }
     q('.msg').textContent = j.d ? s[j.d][0] + '.' : ''; q('.visto').textContent = link && seen[k] ? `En esta conexión: de ${num(seen[k][0], k)} a ${num(seen[k][1], k)}` : ''; q('.visto').hidden = !q('.visto').textContent;
   });
   document.querySelectorAll('.gru').forEach(d => { // resumen de cada grupo sin tener que abrirlo
-    const c = Experto.ORDEN.filter(k => Experto.S[k].g === d.dataset.g && v[k] != null).map(k => Experto.juicio(k, v).c), f = c.filter(x => x === 'a' || x === 'r').length, t = d.querySelector('summary .tag');
+    const c = Experto.ORDEN.filter(k => Experto.S[k].g === d.dataset.g && v[k] != null).map(k => juz(k, v).c), f = c.filter(x => x === 'a' || x === 'r').length, t = d.querySelector('summary .tag');
     t.textContent = f ? `${f} fuera` : c.includes('v') ? 'Bien' : c.length ? 'Sin juzgar' : 'Sin datos'; t.className = 'tag ' + (c.includes('r') ? 'r' : f ? 'a' : c.includes('v') ? 'v' : 'n');
   });
   const has = e !== 'no', top = H[0];
   $('x-state').textContent = has ? `Motor: ${Experto.EST[e]}` : 'Sin conexión';
-  $('x-top').textContent = !has ? 'Conecta el adaptador o pega una lectura' : top ? top.t : e === 'cold' ? 'Todavía calentando' : 'Todo lo medido está en rango';
-  $('x-sub').textContent = !has ? 'Mientras tanto, abajo tienes el mínimo y el máximo de cada valor.' : [top?.d, `${n.v} dentro, ${n.a + n.r} fuera, ${n.n} sin juzgar.`, e === 'cold' ? ut('Los rangos de mezcla y ralentí se juzgan desde 80 °C.') : ''].filter(Boolean).join(' ');
+  $('x-top').textContent = !has ? 'Conecta el adaptador o pega una lectura' : top ? top.t : e === 'cold' ? 'Todavía calentando' : n.t ? 'Nada que atender ahora' : 'Todo lo medido está en rango';
+  $('x-sub').textContent = !has ? 'Mientras tanto, abajo tienes el mínimo y el máximo de cada valor.' : [top?.d, `${n.v} dentro, ${n.t ? n.t + (n.t > 1 ? ' tolerables, ' : ' tolerable, ') : ''}${n.a + n.r} fuera, ${n.n} sin juzgar.`, e === 'cold' ? ut('Los rangos de mezcla y ralentí se juzgan desde 80 °C.') : ''].filter(Boolean).join(' ');
   const act = (top?.haz || []).join('|') + top?.part + imperial; if ($('x-do').dataset.s !== act) { $('x-do').dataset.s = act; $('x-do').innerHTML = li(top?.haz || []); $('x-act').innerHTML = top?.part ? piezaBtn(top.part).replace('small', 'ghost') : ''; }
   const more = H.slice(1).map(h => `<div class="brain"><span class="tag ${h.c}">${h.c === 'r' ? 'Peligro' : 'Fuera de rango'}</span><h3>${esc(h.t)}</h3>${h.d ? `<p>${esc(h.d)}</p>` : ''}${h.part ? piezaBtn(h.part) : ''}</div>`).join(''); if ($('x-more').dataset.s !== more) { $('x-more').dataset.s = more; $('x-more').innerHTML = more; }
   $('x-src').textContent = link ? (demoOn ? 'Datos simulados.' : 'En vivo.') : usaL() ? `Lectura pegada: ${lect.at || 'sin fecha'}. No es en vivo.` : ultL() ? `Lectura del ${fechaH(ultL().d)}. No es en vivo.` : ''; $('x-clear').hidden = !usaL();
@@ -753,14 +763,14 @@ function tarjeta(id, c, tag, t, s, href) {
   q('b').textContent = t; q('.cs').textContent = s; q('.tag').textContent = tag; q('.tag').className = 'tag ' + c; if (href) e.href = href;
 }
 function inicio() {
-  const E = escs(), u = ultL(), sc = E.find(([, r]) => r.c)?.[1], v = link ? vals : u?.v || {}, e = Experto.estado(v), H = Experto.hallazgos(v)[0];
+  const E = escs(), u = ultL(), sc = E.find(([, r]) => r.c)?.[1], v = link ? vals : u?.v || {}, e = Experto.estado(v), H = hall(v)[0];
   const C = demoOn ? codesNow() : sc ? todos(sc.c) : [], de = link ? demoOn ? 'Datos simulados' : 'En vivo' : u ? `Lectura del ${fechaH(u.d)}` : '';
   if (H?.c === 'r') tarjeta('i-motor', 'r', 'Peligro', H.t, de, '#avanzado');
   else if (C.length) tarjeta('i-motor', 'a', 'Revisar', C.length === 1 ? `Código ${C[0]}` : `${C.length} códigos de falla`, demoOn ? 'Datos simulados' : `Escaneo del ${fechaH(sc.d)}`, '#escaner');
   else if (H) tarjeta('i-motor', 'a', 'Revisar', H.t, de, '#avanzado');
   else if (e === 'no') tarjeta('i-motor', 'n', '', link ? 'Leyendo el motor…' : 'Todavía sin lecturas', link ? '' : 'Conecta el adaptador para saber cómo está.', '#avanzado');
   else if (e === 'off' || e === 'cold') tarjeta('i-motor', 'n', '', e === 'off' ? 'Motor apagado' : 'Todavía calentando', de, '#avanzado');
-  else tarjeta('i-motor', 'v', 'Bien', 'Nada fuera de rango', de, '#avanzado');
+  else tarjeta('i-motor', 'v', 'Bien', 'Nada que atender ahora', de, '#avanzado');
   const a = autonomia();
   if (!a) tarjeta('i-gas', 'n', '', 'Falta el nivel del tanque', 'Conecta el adaptador: se lee solo.');
   else tarjeta('i-gas', a.km <= 0 ? 'a' : 'v', Math.round(a.p) + '%', a.km <= 0 ? 'Echa gasolina' : `Quedan unos ${od(a.km)}`, a.km <= 0 ? `Ya bajó de ${ESCALA[a.u]} de tanque.` : `Hasta ${ESCALA[a.u]} de tanque.${a.r ? ` Te toca ${cuando(a.dias)}.` : ''}`);

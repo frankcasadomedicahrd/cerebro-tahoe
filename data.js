@@ -141,16 +141,16 @@ const Brain = {
     return {t:g, u:'a', c:[], p:['Este código no está en la guía. Busca su descripción exacta para GM en el manual de taller antes de cambiar piezas.'], known:false};
   },
   live(v) {
-    const r = [], add = (u, t, d) => r.push({u, t, d}), run = v.rpm > 400;
+    const r = [], add = (u, t, d, ya = u === 'r') => r.push({u, c:u, t, d, ya}), run = v.rpm > 400;
     if (v.ect >= 118) add('r', 'Motor sobrecalentado', 'Oríllate y apaga el motor. No abras el tanque de refrigerante caliente.');
-    else if (v.ect >= 110) add('a', 'Refrigerante caliente', 'Baja la carga y vigila. Revisa nivel y ventiladores cuando enfríe.');
+    else if (v.ect >= 110) add('a', 'Refrigerante caliente', 'Baja la carga y vigila. Revisa nivel y ventiladores cuando enfríe.', true);
     if (v.tft >= 125) add('r', 'Transmisión muy caliente', 'Detente en P con el motor encendido hasta que baje.');
     else if (v.tft >= 110) add('a', 'Transmisión caliente', 'Reduce velocidad o carga. Si se repite, revisa líquido y válvula térmica.');
     if (v.oil >= 135) add('a', 'Aceite muy caliente', 'Baja la carga y revisa el nivel al detenerte.');
     if (run && v.oilp != null && v.oilp < 70 && v.ect > 60) add('r', 'Presión de aceite baja', 'Confirma con el indicador del tablero. Si coincide, apaga el motor y revisa el nivel.');
     if (v.volt != null) {
-      if (run && v.volt < 12.2) add('a', 'El alternador no está cargando bien', 'Con motor encendido, menos de 12.2 V sostenidos apunta a alternador, banda o cables.');
-      if (run && v.volt > 15.5) add('a', 'Voltaje de carga alto', 'Puede dañar módulos. Revisa el alternador.');
+      if (run && v.volt < 12) add('a', 'El alternador no está cargando bien', 'Con motor encendido, menos de 12 V sostenidos apunta a alternador, banda o cables.');
+      if (run && v.volt > 15.7) add('a', 'Voltaje de carga alto', 'Puede dañar módulos. Revisa el alternador.');
       if (!run && v.rpm != null && v.volt < 12) add('a', 'Batería baja', 'Cárgala y vuelve a medir.');
     }
     if (run && v.ect > 75) {

@@ -62,13 +62,14 @@ const Fuel = (() => {
   /* Tanque y tanqueos parciales */
   const TANK = 98.4 / LBH;                                 // galones, manual del propietario
   const niv = f => f.niv ?? 100;                           // los tanqueos viejos se anotaban con el tanque lleno
-  const duda = f => niv(f) === 100 ? .02 : f.src === 's' ? .03 : .05;
+  const duda = f => niv(f) === 100 ? .02 : f.src === 's' ? .03 : f.pend ? .07 : .05;
   // F: tanqueos, el más nuevo primero. Gastado = lo que echaste, más lo que bajó el nivel (o menos lo que subió).
   function bomba(F) {
     if (F.length < 2) return null; const a = F[0], z = F[F.length - 1], km = a.odo - z.odo;
+    if ([a, z].some(f => f.pend && f.niv == null)) return null; // falta que el sensor diga el nivel
     const gal = F.slice(0, -1).reduce((s, x) => s + x.gal, 0) + (niv(z) - niv(a)) / 100 * TANK;
     if (!(km > 0) || !(gal > 0)) return {raro:true};
-    const kml = km / (gal * LBH), err = Math.hypot(duda(a), duda(z)) * TANK / gal;
+    const kml = km / (gal * LBH), err = Math.hypot(duda(a), duda(z), ...F.slice(0, -1).map(f => f.est ? .05 : 0)) * TANK / gal; // est: galones según el sensor
     return {kml, gal, km, err, n:F.length - 1, raro:kml < 1.7 || kml > 14};
   }
   // Kilómetros por día según las fechas en que se conoce el odómetro. P: [{t: ms, km}]

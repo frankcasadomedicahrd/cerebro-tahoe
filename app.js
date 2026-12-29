@@ -73,10 +73,10 @@ async function start(io, demo) {
     const id = await l.init();
     if (session !== me) { io.close(); return; }
     busyIo = null; if (!demo) step('Conectado: ' + id);
-    link = l; demoOn = demo; vals = {}; seen = {}; last = null; nivS = null; golpe = null; renderScan(); openTrip(); state(demo ? 'Demostración' : 'Conectado'); paint(); if (!demo) readOdo(l); loop(l);
+    link = l; demoOn = demo; vals = {}; seen = {}; last = null; nivS = sube = null; golpe = null; renderScan(); openTrip(); state(demo ? 'Demostración' : 'Conectado'); paint(); if (!demo) readOdo(l); loop(l);
   } catch (e) { l.closed = true; try { io.close(); } catch {} if (session === me) { busyIo = null; if (!demo) diag(e.message); state(); intro(e.message); } }
 }
-function disconnect() { session++; if (link && !demoOn) flush(); if (link) { link.closed = true; link.io.close(); } link = null; nivS = null; vals = {}; if (demoOn) { last = null; renderScan(); } demoOn = false; openTrip(); state(); paint(); }
+function disconnect() { session++; if (link && !demoOn) flush(); if (link) { link.closed = true; link.io.close(); } link = null; nivS = sube = null; vals = {}; if (demoOn) { last = null; renderScan(); } demoOn = false; openTrip(); state(); paint(); }
 async function loop(l) {
   const slow = [...DIALS.map(d => d[0]), ...TILES, 'lam', 'eth'].filter(k => !SIG[k].fast); let i = 0, fails = 0;
   while (link === l) {
@@ -312,7 +312,7 @@ $('dlgbody').addEventListener('click', e => {
     const E0 = {}, cod = L => (Array.isArray(L) ? L : []).filter(c => /^[PCBU][0-9A-F]{4}$/.test(c)).slice(0, 40);
     for (const [id, r] of Object.entries(o.esc || {}).slice(0, 100)) if (/^[\w-]{1,60}$/.test(id) && r && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(r.d)) E0[id] = {d:r.d, c:r.c ? {s:cod(r.c.s), p:cod(r.c.p), m:cod(r.c.m)} : null, ...(typeof r.mil === 'boolean' ? {mil:r.mil} : {}), ...(Array.isArray(r.inc) ? {inc:r.inc.slice(0, 12).map(x => txt(x, 40))} : {}), v:Object.fromEntries(Object.entries(r.v || {}).filter(([k, x]) => (Experto.S[k] || k === 'speed') && Number.isFinite(x))), ...(+r.km > 0 ? {km:+r.km} : {}), ...(r.n ? {n:txt(r.n, 80)} : {})};
     const num0 = (r, K) => Object.fromEntries(K.filter(k => Number.isFinite(r[k])).map(k => [k, r[k]])), une = (k, L, id) => { const M = new Map([...L, ...store.get(k, [])].map(x => [x[id], x])); if (L.length) store.set(k, [...M.values()].sort((a, b) => b[id] - a[id]).slice(0, 60)); };
-    const F1 = (Array.isArray(o.fills) ? o.fills : []).slice(0, 60).filter(f => f && day.test(f.d) && f.odo > 0 && f.gal > 0 && f.gal <= 28 && f.price > 0).map(f => ({d:f.d, ...num0(f, ['odo', 'gal', 'price', 'niv']), ...(f.src === 's' ? {src:'s'} : {})}));
+    const F1 = (Array.isArray(o.fills) ? o.fills : []).slice(0, 60).filter(f => f && day.test(f.d) && f.odo > 0 && f.gal > 0 && f.gal <= 60 && f.price > 0).map(f => ({d:f.d, ...num0(f, ['odo', 'gal', 'price', 'niv']), ...(f.src === 's' ? {src:'s'} : {}), ...(f.est && !f.m ? {est:1} : {}), ...(f.pend ? {pend:1} : {})}));
     const T1 = (Array.isArray(o.trips) ? o.trips : []).slice(0, 60).filter(t => t && t.at > 0 && t.km > 0 && t.L >= 0).map(t => ({...num0(t, ['at', 'km', 'L', 'idle', 's', 'idleS', 'idleL', 'fastS', 'over', 'hard', 'brake', 'ect0', 'odo']), ...(t.r ? {r:txt(t.r, 40)} : {})}));
     if (![R, G0, E0, F1, T1].some(x => Object.keys(x).length)) throw 0;
     une('fills', F1, 'odo'); une('trips', T1, 'at'); if (o.niv?.p >= 0 && o.niv.p <= 100 && o.niv.at > (store.get('niv', null)?.at || 0)) store.set('niv', num0(o.niv, ['p', 'at', 'odo'])); fillsUi(); tripsUi();
@@ -350,8 +350,7 @@ const medido = t => { const c = store.get('cal', 1), n = (x, d) => +(+x || 0).to
 function archive(t) { if (t.km > 0.5) store.set('trips', [medido(t), ...store.get('trips', [])].slice(0, 60)); }
 function saveTrip() { savedAt = Date.now(); store.set('trip', {...trip.d, end:trip.d.s ? trip.d.end || Date.now() : Date.now()}); }
 function track() {
-  const fu = vals.fuel; // el sensor se mueve con la gasolina: se suaviza
-  if (fu > 0) { if (nivS == null) { const a = store.get('niv', null); if (!demoOn && a && fu - a.p > 7) subio = [a.p, fu]; nivS = fu; } else nivS += (fu - nivS) * (Math.abs(fu - nivS) > 15 ? .2 : .02); }
+  sensor(vals.fuel, Date.now());
   const r = trip.add(Date.now(), vals); if (!r || demoOn) return;
   trip.d.end = Date.now();
   // El odómetro avanza con lo que mide la app hasta que escribas el del tablero.
@@ -363,7 +362,7 @@ function guardaNivel(p, at = Date.now()) { const a = store.get('niv', null); if 
 function flush() {
   const k = store.get('tank', {km:0, L:0}); store.set('tank', {km:k.km + acc.km, L:k.L + acc.L});
   if (odo()) { const o = odo() + store.get('frac', 0) + acc.km; store.set('odo', Math.floor(o)); store.set('frac', o % 1); if (document.activeElement !== $('odo')) pOdo(); }
-  if (nivS != null && link && !demoOn) guardaNivel(nivS);
+  if (nivS != null && !sube && link && !demoOn) guardaNivel(nivS);
   acc.km = acc.L = 0; saveTrip();
 }
 async function readOdo(l) { try { const v = await lock(() => l.read('odo')); if (v > 0 && link === l) { store.set('odo', Math.floor(v)); store.set('frac', 0); pOdo(); maint(); } } catch {} }
@@ -373,7 +372,32 @@ const codesNow = () => last ? [...new Set([...last.stored, ...last.pending].map(
 const advice = () => Fuel.advise(trip.d, {codes:codesNow(), due:dueMap(), f:cal()});
 const realEco = () => { const r = Fuel.bomba(store.get('fills', []).slice(0, 6)); return r && !r.raro && r.err < .3 ? r : null; };
 /* Tanque: nivel, autonomía y ritmo de uso */
-let nivS = null, subio = null, idle0 = 0, golpe = null;
+// nivS: nivel suavizado. sube: lectura en observación antes de decidir si echaste gasolina; mientras tanto no se guarda el nivel.
+let nivS = null, sube = null, nivMin = 0, nuevoS = false, idle0 = 0, golpe = null;
+function sensor(fu, now) {
+  if (!(fu > 0)) return;
+  if (nivS == null) { const raw = store.get('niv', null), a = nivel(); nuevoS = !raw; nivS = nivMin = fu; sube = demoOn ? null : {de:a ? a.p : null, m:a ? 8 + .35 * (raw.p - a.p) : 0, at:now, t:2e4}; return; }
+  nivS += (fu - nivS) * (Math.abs(fu - nivS) > 15 ? .2 : .02); if (demoOn) return; // se mueve con la gasolina: se suaviza
+  if (sube) { if (now - sube.at >= sube.t) { const s = sube; sube = null; nivMin = nivS; leido(s); } }
+  else { nivMin = Math.min(nivMin, nivS); if (nivS - nivMin > 12) sube = {de:nivMin, m:8, at:now, t:6e4}; }
+}
+const reciente = f => !!f && Date.now() - new Date(f.d + 'T12:00') < 3.5 * 864e5;
+const calibra = (f, z) => { if (!z || !f.tk || [f, z].some(x => x.est || x.pend)) return null; const x = Fuel.bomba([f, z]); return x && !x.raro && x.err < .1 ? Fuel.calibrate(f.odo - z.odo, x.gal * G, f.tk) : null; };
+function guardaF(F) { store.set('fills', F.slice(0, 40)); const f = calibra(F[0], F[1]); if (f) store.set('cal', f); fillsUi(); maint(); gasUi(); paint(); return f; }
+// El sensor ya se estabilizó: completa el tanqueo que esperaba el nivel, o anota solo el que falta.
+function leido(s) {
+  flush(); const F = store.get('fills', []), f = F[0], dp = s.de == null ? 0 : nivS - s.de;
+  if (f?.pend && reciente(f)) {
+    const p = Math.min(100, nivS + Math.max(0, odo() - f.odo) / base().kml / G / Fuel.TANK * 100);
+    if (f.niv != null && p < f.niv - f.gal / Fuel.TANK * 50) return; // el sensor todavía no refleja lo que echaste
+    const {pend, ...r} = f; guardaF([{...r, niv:Math.round(p * 10) / 10, src:'s'}, ...F.slice(1)]); return;
+  }
+  if (dp <= s.m || !odo()) return;
+  const g = Math.round(dp / 100 * Fuel.TANK * 10) / 10, o = Math.floor(odo()), n = {d:today(), odo:o, gal:g, price:gas().price, niv:Math.round(nivS * 10) / 10, src:'s', est:1, tk:store.get('tank', {km:0, L:0})};
+  // Sin kilómetros nuevos se suma al anterior: son dos paradas en el mismo punto.
+  guardaF(f && o <= f.odo ? [{...n, odo:f.odo, gal:f.gal + g, m:f}, ...F.slice(1)] : [n, ...F]);
+  store.set('tank', {km:0, L:0}); store.set('subio', Date.now()); toast(`Anoté unos ${f1(g)} galones según el sensor.`);
+}
 const viajes = () => store.get('trips', []), ESCALA = {100:'lleno', 87.5:'7/8', 75:'3/4', 62.5:'5/8', 50:'1/2', 37.5:'3/8', 25:'1/4', 12.5:'1/8'};
 function base() { // con qué consumo se calcula la autonomía, del más confiable al menos
   if (demoOn) return {kml:Fuel.eco(trip.d.km, trip.d.L) || Fuel.kml(16), t:'este viaje simulado'};
@@ -404,16 +428,14 @@ const cuando = d => d > 60 ? 'dentro de más de dos meses' : d < 1 ? 'hoy' : 'al
 const pon = (id, h) => { if ($(id).dataset.h !== h) { $(id).dataset.h = h; $(id).innerHTML = h; } };
 function tanqueUi() {
   const a = autonomia(), R = demoOn ? [] : rutas();
-  pon('tanque', !a ? '<p>Conecta el adaptador para leer el nivel del tanque, o escríbelo abajo.</p>' : `<div class="brain"><span class="tag ${a.km <= 0 ? 'a' : 'v'}">${Math.round(a.p)}% · ${f1(a.gal)} galones</span><h3>${a.km <= 0 ? `Ya bajó de ${ESCALA[a.u]} de tanque: echa gasolina` : `Te quedan unos ${od(a.km)} hasta ${ESCALA[a.u]} de tanque`}</h3>
+  pon('tanque', !a ? '<p>Conecta el adaptador en el carro: el nivel del tanque se lee solo.</p>' : `<div class="brain"><span class="tag ${a.km <= 0 ? 'a' : 'v'}">${Math.round(a.p)}% · ${f1(a.gal)} galones</span><h3>${a.km <= 0 ? `Ya bajó de ${ESCALA[a.u]} de tanque: echa gasolina` : `Te quedan unos ${od(a.km)} hasta ${ESCALA[a.u]} de tanque`}</h3>
     ${a.r && a.km > 0 ? `<p>Andas unos ${od(a.r)} al día: te tocaría echar ${cuando(a.dias)}.</p>` : a.km > 0 && !demoOn ? '<p>Para darte una fecha necesito el odómetro en dos días separados por una semana o más.</p>' : ''}
     <p>Hasta vaciarlo serían unos ${od(a.total)}. No llegues ahí: la gasolina también enfría la bomba.</p>${a.km > 0 ? R.slice(0, 3).map(r => `<p>${esc(r.r)}: te alcanza para ${Math.floor(a.gal * (a.p - a.u) / a.p * G * r.kml / r.km)} viajes.</p>`).join('') : ''}
     <p class="note">${a.vivo ? 'Nivel leído del sensor.' : `Último nivel conocido, ${dia(ahora(new Date(a.at)).slice(0, 10))}, menos lo recorrido.`} Calculado con ${a.b.t}: ${f1(ev(a.b.kml))} ${eu()}.</p></div>`);
   const V = [...(trip.d.km > 1 ? [demoOn ? trip.d : medido(trip.d)] : []), ...(demoOn ? [] : viajes().filter(t => t.s))].slice(0, 10), km = V.reduce((s, t) => s + t.km, 0), L = V.reduce((s, t) => s + t.L, 0), e = Fuel.evitable(V), kml = km / L, tq = Fuel.TANK * G, H = V.flatMap(t => Fuel.habitos(t)), Q = HAB.map(([q, t]) => [t, H.filter(h => q.test(h.t)).reduce((s, h) => s + h.n, 0) / L]).filter(x => x[1] >= .01).sort((a, b) => b[1] - a[1]);
   pon('sigue', !(L > 0) ? '' : e < .03 ? `<div class="brain"><span class="tag v">Vas bien</span><h3>${f1(ev(kml))} ${eu()}: tu forma de manejar casi no desperdicia gasolina</h3></div>`
     : `<div class="brain"><span class="tag a">Si sigues así</span><h3>${f1(ev(kml))} ${eu()}: un tanque te rinde unos ${od(tq * kml)}</h3><ul>${Q.map(([t, x]) => `<li>${ut(t)}: hasta ${rd(cost(tq * x))} por tanque</li>`).join('')}</ul><p>Si corriges eso llegarías hasta ${f1(ev(kml / (1 - e)))} ${eu()} y ${od(tq * kml / (1 - e))}. Ahorro máximo: ${rd(cost(tq * e))} por tanque.</p><p class="note">Según ${V.length === 1 ? 'este viaje' : `tus últimos ${V.length} viajes`}. En tapones, parte del tiempo parado no se puede evitar.</p></div>`);
-  const h = subio && !demoOn ? `El nivel subió de ${Math.round(subio[0])}% a ${Math.round(subio[1])}%: echaste unos ${f1((subio[1] - subio[0]) / 100 * Fuel.TANK)} galones. Anota abajo la cifra del recibo.` : ''; $('f-hint').hidden = !h; $('f-hint').textContent = h;
-  const o = $('f-niv').querySelector('[value=s]'), sv = link && !demoOn && nivS != null; if (sv && !o) { $('f-niv').options[0].insertAdjacentHTML('afterend', '<option value="s"></option>'); $('f-niv').value = 's'; } else if (!sv && o) o.remove();
-  if (sv) $('f-niv').querySelector('[value=s]').textContent = `Sensor: ${Math.round(nivS)}%`;
+  const u = demoOn ? null : store.get('fills', [])[0], h = u?.est && reciente(u) ? `El sensor notó que echaste unos ${f1(u.gal - (u.m?.gal || 0))} galones. Ya quedó anotado. Si tienes el recibo, escribe abajo los galones exactos.` : ''; $('f-hint').hidden = !h; $('f-hint').textContent = h;
 }
 // Aviso corto mientras se maneja, solo con lo que pasa ahora.
 function coach() {
@@ -451,23 +473,28 @@ $('gas').onchange = e => { store.set('gas', {...gas(), kind:e.target.value, pric
 $('price').onchange = e => { const p = +e.target.value; if (p > 0) store.set('gas', {...gas(), price:p, at:today()}); gasUi(); paint(); };
 $('fill').onclick = () => {
   if (demoOn) return toast('Sal de la demostración para guardar un tanqueo real.');
-  const g = +$('f-gal').value, o = kmIn(+$('f-odo').value), F = store.get('fills', []);
-  const nv = $('f-niv').value, s = nv === 's' && nivS != null, p = s ? Math.round(nivS * 10) / 10 : +nv;
-  if (!(p > 0)) return toast('Elige en qué nivel quedó la aguja.');
-  if (!(g > 0 && g <= 28) || !(o > 0)) return toast('Escribe los galones (hasta 28) y el odómetro.');
-  if (F[0] && o <= F[0].odo) return toast('El odómetro debe ser mayor que el del tanqueo anterior.');
-  flush(); const nf = {d:today(), odo:o, gal:g, price:gas().price, niv:p, ...(s ? {src:'s'} : {})}, x = F[0] && Fuel.bomba([nf, F[0]]), f = x && !x.raro && x.err < .1 && Fuel.calibrate(o - F[0].odo, x.gal * G, store.get('tank', {km:0, L:0}));
-  store.set('fills', [nf, ...F].slice(0, 40)); subio = null; store.set('tank', {km:0, L:0}); store.set('odo', o); store.set('frac', 0); pOdo();
-  store.set('niv', {p, at:Date.now(), odo:o}); if (f) store.set('cal', f); if (!s) $('f-niv').value = ''; $('f-gal').value = $('f-odo').value = '';
-  toast(f ? 'Guardado. La medición quedó corregida con este tanque.' : 'Tanqueo guardado.'); fillsUi(); maint(); gasUi(); paint();
+  flush(); const g = +$('f-gal').value, F = store.get('fills', []), c = F[0]?.est && reciente(F[0]) ? F[0] : null, ov = +$('f-odo').value, o = ov ? kmIn(ov) : c ? c.odo : Math.floor(odo());
+  if (!(g > 0 && g <= 28)) return toast('Escribe los galones del recibo (hasta 28).');
+  if (!(o > 0)) return toast('Escribe el odómetro del tablero.');
+  let nf, R; // c: tanqueo que anotó el sensor y ahora se completa con el recibo
+  if (c) { const {est, m, ...x} = c, junto = m && o <= m.odo; R = m && !junto ? [m, ...F.slice(1)] : F.slice(1); nf = {...x, odo:junto ? m.odo : o, gal:junto ? m.gal + g : g, price:gas().price}; }
+  else {
+    const n = nivel(), ya = nivS != null && !sube && nuevoS || Date.now() - store.get('subio', 0) < 864e5; // el nivel conocido ya incluye esta gasolina
+    R = F; nf = {d:today(), odo:o, gal:g, price:gas().price, tk:store.get('tank', {km:0, L:0}), ...(ya && n ? {niv:Math.round(n.p * 10) / 10, src:'s'} : {...(n ? {niv:Math.round(Math.min(100, n.p + g / Fuel.TANK * 100) * 10) / 10} : {}), pend:1})};
+  }
+  if (R[0] && nf.odo <= R[0].odo) return toast(ov ? 'El odómetro debe ser mayor que el del tanqueo anterior.' : 'Escribe el odómetro del tablero: no ha cambiado desde el tanqueo anterior.');
+  if (!c) { store.set('tank', {km:0, L:0}); if (nf.niv != null) store.set('niv', {p:nf.niv, at:Date.now(), odo:o}); nuevoS = false; }
+  store.set('subio', 0);
+  if (ov) { store.set('odo', o); store.set('frac', 0); pOdo(); const n = store.get('niv', null); if (n && c) store.set('niv', {...n, odo:o}); }
+  $('f-gal').value = $('f-odo').value = ''; const f = guardaF([nf, ...R]);
+  toast(f ? 'Guardado. La medición quedó corregida con este tanque.' : nf.pend ? 'Guardado. Leeré el nivel al conectar.' : 'Tanqueo guardado.');
 };
 function fillsUi() {
   const F = store.get('fills', []);
-  $('fills').innerHTML = F.length ? `<table><tbody>${F.slice(0, 8).map((x, i) => { const p = F[i + 1], c = p && Fuel.bomba([x, p]); return `<tr><td>${esc(x.d)}<br>${od(x.odo)}</td><td>${f1(x.gal, 2)} gal · ${rd(x.gal * x.price)}<br>Quedó en ${ESCALA[x.niv ?? 100] || Math.round(x.niv) + '%'}${!c ? '' : c.raro ? '<br>Algo no cuadra: revisa el odómetro, el nivel o si faltó anotar un tanqueo.' : c.err > .3 ? '<br>Muy poca gasolina gastada para calcular este tramo solo.' : `<br><b>${f1(ev(c.kml))} ${eu()}</b>${c.err >= .05 ? ` ±${Math.round(c.err * 100)}%` : ''}`}</td></tr>`; }).join('')}</tbody></table><button class="small" id="unfill">Quitar el último</button>` : '';
+  $('fills').innerHTML = F.length ? `<table><tbody>${F.slice(0, 8).map((x, i) => { const p = F[i + 1], c = p && Fuel.bomba([x, p]); return `<tr><td>${esc(x.d)}<br>${od(x.odo)}</td><td>${x.est ? `Unos ${f1(x.gal)} gal, según el sensor` : `${f1(x.gal, 2)} gal`} · ${rd(x.gal * x.price)}<br>${x.pend ? 'El nivel se lee al conectar' : `Quedó en ${ESCALA[x.niv ?? 100] || Math.round(x.niv) + '%'}`}${!c ? '' : c.raro ? '<br>Algo no cuadra: revisa el odómetro o si faltó anotar un tanqueo.' : c.err > .3 ? '<br>Muy poca gasolina gastada para calcular este tramo solo.' : `<br><b>${f1(ev(c.kml))} ${eu()}</b>${c.err >= .05 ? ` ±${Math.round(c.err * 100)}%` : ''}`}</td></tr>`; }).join('')}</tbody></table><button class="small" id="unfill">Quitar el último</button>` : '';
   if (F.length) $('unfill').onclick = () => { store.set('fills', store.get('fills', []).slice(1)); fillsUi(); paint(); };
 }
 $('umb').onchange = e => { store.set('umb', +e.target.value); paint(); };
-$('t-niv').onchange = e => { const p = +e.target.value; if (p) { store.set('niv', {p, at:Date.now(), odo:odo()}); if (link) toast('Conectado, manda el sensor. Lo usaré al desconectar.'); } e.target.value = ''; paint(); };
 $('newtrip').onclick = () => { if (demoOn) return toast('En la demostración no se guardan viajes.'); flush(); archive(trip.d); trip = new Fuel.Trip(); saveTrip(); tripsUi(); paint(); };
 function tripsUi() {
   const T = viajes(), R = rutas(), open = new Set([...document.querySelectorAll('#trips details[open]')].map(x => x.dataset.t));
@@ -678,7 +705,7 @@ function inicio() {
   else if (e === 'off' || e === 'cold') tarjeta('i-motor', 'n', '', e === 'off' ? 'Motor apagado' : 'Todavía calentando', de, '#avanzado');
   else tarjeta('i-motor', 'v', 'Bien', 'Nada fuera de rango', de, '#avanzado');
   const a = autonomia();
-  if (!a) tarjeta('i-gas', 'n', '', 'Falta el nivel del tanque', 'Conecta el adaptador o escríbelo a mano.');
+  if (!a) tarjeta('i-gas', 'n', '', 'Falta el nivel del tanque', 'Conecta el adaptador: se lee solo.');
   else tarjeta('i-gas', a.km <= 0 ? 'a' : 'v', Math.round(a.p) + '%', a.km <= 0 ? 'Echa gasolina' : `Quedan unos ${od(a.km)}`, a.km <= 0 ? `Ya bajó de ${ESCALA[a.u]} de tanque.` : `Hasta ${ESCALA[a.u]} de tanque.${a.r ? ` Te toca ${cuando(a.dias)}.` : ''}`);
   const log = store.get('log', {}), M = KB.maint.map(m => ({m, s:due(m, log[m.id])})).sort((x, y) => x.s.o - y.s.o), T = M.filter(x => x.s.o <= 1), V = T.filter(x => x.s.o === 0), n = M[0];
   if (!odo()) tarjeta('i-serv', 'n', '', 'Falta el odómetro', 'Escríbelo para saber qué piezas tocan.');

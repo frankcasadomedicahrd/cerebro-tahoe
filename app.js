@@ -127,7 +127,7 @@ $('snap').onclick = () => copyText(reading(), 'Lectura copiada, sin tu VIN. Pég
 $('diagcopy').onclick = () => copyText(steps.join('\n'), 'Detalle copiado.');
 // Cambia toda la app a la vez, también lo que esté a medio escribir en un odómetro.
 function unidades(nuevo) {
-  const pend = ['f-odo', 'r-km'].map(i => [i, +$(i).value ? kmIn(+$(i).value) : 0]); imperial = nuevo;
+  const pend = ['f-odo', 'r-km', 'r-next', 'ac-km', 'ac-next'].map(i => [i, +$(i).value ? kmIn(+$(i).value) : 0]); imperial = nuevo;
   pend.forEach(([i, km]) => { if (km) $(i).value = disp(km); });
   const b = $('units'); b.setAttribute('aria-label', imperial ? 'Unidades: millas. Cambiar a kilómetros' : 'Unidades: kilómetros. Cambiar a millas'); [...b.children].forEach((x, i) => x.classList.toggle('on', !!i === imperial));
   document.querySelectorAll('.uo').forEach(x => { x.textContent = imperial ? 'mi' : 'km'; }); pOdo();
@@ -219,6 +219,10 @@ $('q').oninput = symptoms;
 /* Mantenimiento */
 const odo = () => +store.get('odo', 0) || 0, pOdo = () => { $('odo').value = odo() ? disp(odo()) : ''; };
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+// Cambios de aceite del motor que hay en el historial, el más nuevo primero.
+const aceites = () => reps().filter(([, r]) => /aceite/i.test(r.t) && !/transmis|transfer|diferencial|direcci|caja/i.test(r.t.replace(/filtro[^,.]*/gi, '')));
+// En el aceite manda lo que llegue antes: el intervalo de GM o el próximo cambio que anotó el taller.
+function topeKm(m, log) { const gm = log.km + m.km, n = m.id === 'aceite' && aceites().find(([, r]) => r.d === log.d)?.[1].next; return n > log.km ? Math.min(gm, n) : gm; }
 function due(m, log) {
   if (m.sev && store.get('use', 's') !== 's') return {o:3, t:'Solo en uso severo', c:''};
   if (!log) { // sin historial: se supone la pieza original de 2016
@@ -228,7 +232,7 @@ function due(m, log) {
     const left = m.km - odo(); return {o:left < 5000 ? 1.5 : 2, t:'Faltan ' + od(left), c:left < 5000 ? 'a' : 'v'};
   }
   if (!log.km && !m.y) return {o:2, t:'Hecho, falta el kilometraje', c:'v'};
-  const left = odo() && log.km ? log.km + m.km - odo() : null;
+  const left = odo() && log.km ? topeKm(m, log) - odo() : null;
   let days = null; if (m.y) { const [Y, M, D] = log.d.split('-').map(Number); days = Math.round((new Date(Y + m.y, M - 1, D) - Date.now()) / 864e5); }
   if ((left != null && left <= 0) || (days != null && days <= 0)) return {o:0, t:'Vencido', c:'r'};
   const s = [left != null && od(left), days != null && (days > 60 ? Math.round(days / 30) + ' meses' : days + ' días')].filter(Boolean).join(' o ');
@@ -247,29 +251,53 @@ $('maint').onclick = e => {
   else { const d = $('d-' + done).value, km = kmIn(+$('k-' + done).value, odo()); if (!d || !(km > 0)) return toast('Completa la fecha y el odómetro.'); log[done] = {d, km};
     // Cada servicio queda en el historial aunque luego se repita.
     store.set('rep', {...store.get('rep', {}), [`s-${done}-${d}`]:{d, km, t:KB.maint.find(m => m.id === done).t}}); repUi(); toast('Guardado en Servicio y en el Historial.'); if (km > odo()) { store.set('odo', km); pOdo(); } }
-  store.set('log', log); maint();
+  store.set('log', log); maint(); aceiteUi();
 };
-$('odo').oninput = e => { store.set('odo', Math.max(0, kmIn(+e.target.value || 0))); store.set('frac', 0); maint(); };
+$('odo').oninput = e => { store.set('odo', Math.max(0, kmIn(+e.target.value || 0))); store.set('frac', 0); maint(); aceiteUi(); };
 const reps = () => Object.entries(store.get('rep', {})).sort((a, b) => b[1].d.localeCompare(a[1].d));
 const dia = d => { const [y, m, x] = d.split('-').map(Number); return new Date(y, m - 1, x).toLocaleDateString('es-DO', {day:'numeric', month:'short', year:'numeric'}); };
 let editing = null;
-const RF = ['t', 'd', 'km', 'cost', 'who', 'until', 'note'];
+const RF = ['t', 'd', 'km', 'cost', 'who', 'until', 'next', 'note'];
 function repUi() {
   const L = reps(), sum = l => l.reduce((s, [, r]) => s + (+r.cost || 0), 0), years = [...new Set(L.map(([, r]) => r.d.slice(0, 4)))];
   $('reps').innerHTML = years.map(y => { const Y = L.filter(([, r]) => r.d.startsWith(y)); return `<div class="row grp"><h3>${esc(y)}</h3>${sum(Y) ? `<span>${rd(sum(Y))}</span>` : ''}</div>` + Y.map(([id, r]) => `<div class="item"><div class="row"><h3>${esc(r.t)}</h3>${r.cost ? `<span class="tag">${rd(+r.cost)}</span>` : ''}</div><p>${esc(dia(r.d))} · ${r.km ? od(r.km) : '<span class="tag a">falta el kilometraje</span>'}${r.who ? ' · ' + esc(r.who) : ''}</p>${r.note ? `<p>${esc(ut(r.note))}</p>` : ''}${r.until ? `<p class="note">${r.until >= today() ? 'Garantía hasta el' : 'Garantía vencida el'} ${esc(dia(r.until))}</p>` : ''}<div class="actions"><button class="small" data-ed="${esc(id)}">Editar</button><button class="small" data-rep="${esc(id)}">Quitar</button></div></div>`).join(''); }).join('') || '<p>Todavía no hay trabajos en esta página. Agrégalos arriba, o cópialos desde tu página privada y pégalos aquí.</p>';
-  $('repsum').textContent = L.length ? `${L.length} ${L.length === 1 ? 'trabajo' : 'trabajos'}${sum(L) ? `, ${rd(sum(L))} en total` : ''}.` : ''; ultimosUi();
+  $('repsum').textContent = L.length ? `${L.length} ${L.length === 1 ? 'trabajo' : 'trabajos'}${sum(L) ? `, ${rd(sum(L))} en total` : ''}.` : '';  ultimosUi(); aceiteUi();
 }
 function ultimosUi() {
   const L = reps(); $('ultimos').innerHTML = L.length ? L.slice(0, 3).map(([, r]) => `<div class="item"><div class="row"><h3>${esc(r.t)}</h3>${r.cost ? `<span class="tag">${rd(+r.cost)}</span>` : ''}</div><p>${esc(dia(r.d))}${r.km ? ` · ${od(r.km)}` : ''}${r.who ? ' · ' + esc(r.who) : ''}</p></div>`).join('') + (L.length > 3 ? `<p class="note">Y ${L.length - 3} más en el historial.</p>` : '') : '<p>Todavía no hay trabajos en este dispositivo. Pega tu historial o agrégalos a mano.</p>';
 }
-function repForm(id) { editing = id; const r = id ? store.get('rep', {})[id] : {d:today()}; RF.forEach(k => { $('r-' + k).value = k === 'km' && r.km ? disp(r.km) : r[k] ?? ''; }); $('r-cancel').hidden = !id; $('r-form').querySelector('h3').textContent = id ? 'Editar trabajo' : 'Agregar un trabajo'; $('r-form').open = !!id; if (id) $('r-form').scrollIntoView({block:'start'}); }
+function aceiteUi() {
+  const A = aceites(), g = store.get('log', {}).aceite, r0 = A[0]?.[1], U = g && (!r0 || g.d >= r0.d) ? g : r0, m = KB.maint.find(x => x.id === 'aceite');
+  let h = '<div class="brain"><h3>Todavía no hay cambios de aceite</h3><p>Anota el último para saber cuándo toca el próximo.</p></div>';
+  if (U) {
+    const s = due(m, U), t = U.km && topeKm(m, U), left = t && odo() ? t - odo() : null, us = left != null ? Math.max(0, odo() - U.km) : null, R = !demoOn && ritmo(), [Y, M, D] = U.d.split('-').map(Number), an = new Date(Y + 1, M - 1, D), f = left > 0 && R ? new Date(Math.min(an, Date.now() + left / R * 864e5)) : an, fac = r0?.d === U.d && r0.next;
+    h = `<div class="brain"><span class="tag ${s.c}">${{r:'Vencido', a:'Toca pronto', v:'Al día'}[s.c]}</span><h3>${s.c === 'r' ? 'Cambia el aceite ya' : left != null ? `Te quedan ${od(left)}` : 'Falta el kilometraje del último cambio'}</h3>
+      ${left != null ? `<div class="uso" role="img" aria-label="${Math.round(Math.min(1, us / (t - U.km)) * 100)}% del intervalo usado"><i class="${s.c}" style="width:${Math.min(100, us / (t - U.km) * 100)}%"></i></div><p>Llevas ${od(us)} con este aceite. Próximo cambio a los <b>${od(t)}</b> o el ${an.toLocaleDateString('es-DO', {day:'numeric', month:'long', year:'numeric'})}, lo que llegue primero.${s.c !== 'r' ? ` A tu ritmo sería hacia ${f.toLocaleDateString('es-DO', {month:'long', year:'numeric'})}.` : ''}</p>` : ''}
+      <p class="note">${fac ? `${t === fac ? 'Según la factura del taller' : 'Intervalo de GM'}. El máximo de GM serían ${od(U.km + m.km)}, o antes si lo pide el tablero.` : `Intervalo de GM: ${od(m.km)} o un año, o antes si lo pide el tablero.`}</p></div>`;
+  }
+  $('ac-top').innerHTML = h;
+  const K = A.filter(([, r]) => r.km), c = A.reduce((s, [, r]) => s + (+r.cost || 0), 0);
+  $('ac-sum').textContent = A.length ? `${A.length} ${A.length === 1 ? 'cambio' : 'cambios'}${c ? `, ${rd(c)} en total` : ''}${K.length > 1 ? `. En promedio cada ${od((K[0][1].km - K[K.length - 1][1].km) / (K.length - 1))}` : ''}.` : '';
+  $('ac-list').innerHTML = A.map(([id, r]) => { const p = r.km && K[K.findIndex(x => x[0] === id) + 1]?.[1]; return `<div class="item"><div class="row"><h3>${esc(dia(r.d))}</h3>${r.cost ? `<span class="tag">${rd(+r.cost)}</span>` : ''}</div><p><b>${r.km ? od(r.km) : 'Falta el kilometraje'}</b>${p ? ` · ${od(r.km - p.km)} después del anterior` : ''}</p>${r.who ? `<p>${esc(r.who)}</p>` : ''}<p>${esc(ut(r.t))}</p>${r.note ? `<p class="note">${esc(ut(r.note))}</p>` : ''}<div class="actions"><button class="small" data-aced="${esc(id)}">Editar</button></div></div>`; }).join('');
+  $('ac-spec').innerHTML = `<p>${ut(m.d)}</p><ol>${li(m.how)}</ol><div class="actions">${piezaBtn('varilla')}</div>`;
+}
+$('ac-list').onclick = e => { const id = e.target.dataset.aced; if (!id) return; repForm(id); abrir = 'r-form'; location.hash = '#historial'; };
+$('ac-d').max = $('ac-d').value = today();
+$('ac-add').onclick = () => {
+  const v = k => $('ac-' + k).value.trim(), d = v('d'), km = kmIn(+v('km')), nx = kmIn(+v('next')); if (!d || !(km > 0)) return toast('Completa la fecha y el odómetro.');
+  if (nx && nx <= km) return toast('El próximo cambio debe ser mayor que el odómetro.');
+  const id = 's-aceite-' + d, r = {d, km, t:'Cambio de aceite y filtro', ...(nx ? {next:nx} : {}), ...(+v('cost') > 0 ? {cost:+v('cost')} : {}), ...(v('who') ? {who:v('who')} : {}), ...(v('note') ? {note:v('note')} : {})}, L = store.get('log', {});
+  store.set('rep', {...store.get('rep', {}), [id]:r}); if (!L.aceite || d >= L.aceite.d) store.set('log', {...L, aceite:{d, km}}); if (km > odo()) { store.set('odo', km); store.set('frac', 0); pOdo(); }
+  ['km', 'next', 'cost', 'who', 'note'].forEach(k => { $('ac-' + k).value = ''; }); $('ac-form').open = false; repUi(); maint(); toast('Cambio de aceite guardado.'); scrollTo(0, 0);
+};
+function repForm(id) { editing = id; const r = id ? store.get('rep', {})[id] : {d:today()}; RF.forEach(k => { $('r-' + k).value = (k === 'km' || k === 'next') && r[k] ? disp(r[k]) : r[k] ?? ''; }); $('r-cancel').hidden = !id; $('r-form').querySelector('h3').textContent = id ? 'Editar trabajo' : 'Agregar un trabajo'; $('r-form').open = !!id; if (id) $('r-form').scrollIntoView({block:'start'}); }
 $('reps').onclick = e => {
   const {rep, ed} = e.target.dataset; if (ed) return repForm(ed);
   if (!rep) return; if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Toca otra vez para quitar'; return; } const L = store.get('rep', {}); delete L[rep]; store.set('rep', L); repUi();
 };
 $('r-d').max = today(); $('r-d').value = today(); $('r-cancel').onclick = () => repForm(null);
 $('r-add').onclick = () => {
-  const r = {}; for (const k of RF) { const v = $('r-' + k).value.trim(); if (k === 'km' || k === 'cost') { if (+v > 0) r[k] = k === 'km' ? kmIn(+v, store.get('rep', {})[editing]?.km) : +v; } else if (v) r[k] = v; }
+  const r = {}; for (const k of RF) { const v = $('r-' + k).value.trim(); if (['km', 'cost', 'next'].includes(k)) { if (+v > 0) r[k] = k === 'cost' ? +v : kmIn(+v, store.get('rep', {})[editing]?.[k]); } else if (v) r[k] = v; }
   if (!r.d || !r.t) return toast('Completa la fecha y qué se hizo.');
   store.set('rep', {...store.get('rep', {}), [editing || Date.now().toString(36)]:r}); repForm(null); repUi(); toast('Guardado en el historial.');
 };
@@ -279,7 +307,7 @@ $('dlgbody').addEventListener('click', e => {
   if (!('hp' in e.target.dataset)) return;
   try {
     const o = JSON.parse($('h-txt').value.trim().replace(/^HISTORIAL-TAHOE\s*/, '')), day = /^\d{4}-\d\d-\d\d$/, R = {}, G0 = {}, txt = (x, n) => String(x).slice(0, n);
-    for (const [id, r] of Object.entries(o.rep || {})) if (/^[\w-]{1,60}$/.test(id) && r && day.test(r.d) && r.t) { R[id] = {d:r.d, t:txt(r.t, 200)}; for (const k of ['km', 'cost']) if (+r[k] > 0) R[id][k] = +r[k]; if (r.who) R[id].who = txt(r.who, 80); if (r.note) R[id].note = txt(r.note, 600); if (day.test(r.until)) R[id].until = r.until; }
+    for (const [id, r] of Object.entries(o.rep || {})) if (/^[\w-]{1,60}$/.test(id) && r && day.test(r.d) && r.t) { R[id] = {d:r.d, t:txt(r.t, 200)}; for (const k of ['km', 'cost', 'next']) if (+r[k] > 0) R[id][k] = +r[k]; if (r.who) R[id].who = txt(r.who, 80); if (r.note) R[id].note = txt(r.note, 600); if (day.test(r.until)) R[id].until = r.until; }
     for (const m of KB.maint) { const g = o.log?.[m.id]; if (g && day.test(g.d)) G0[m.id] = {d:g.d, ...(+g.km > 0 ? {km:+g.km} : {})}; }
     const E0 = {}, cod = L => (Array.isArray(L) ? L : []).filter(c => /^[PCBU][0-9A-F]{4}$/.test(c)).slice(0, 40);
     for (const [id, r] of Object.entries(o.esc || {}).slice(0, 100)) if (/^[\w-]{1,60}$/.test(id) && r && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(r.d)) E0[id] = {d:r.d, c:r.c ? {s:cod(r.c.s), p:cod(r.c.p), m:cod(r.c.m)} : null, ...(typeof r.mil === 'boolean' ? {mil:r.mil} : {}), ...(Array.isArray(r.inc) ? {inc:r.inc.slice(0, 12).map(x => txt(x, 40))} : {}), v:Object.fromEntries(Object.entries(r.v || {}).filter(([k, x]) => (Experto.S[k] || k === 'speed') && Number.isFinite(x))), ...(+r.km > 0 ? {km:+r.km} : {}), ...(r.n ? {n:txt(r.n, 80)} : {})};
@@ -289,7 +317,7 @@ $('dlgbody').addEventListener('click', e => {
     if (![R, G0, E0, F1, T1].some(x => Object.keys(x).length)) throw 0;
     une('fills', F1, 'odo'); une('trips', T1, 'at'); if (o.niv?.p >= 0 && o.niv.p <= 100 && o.niv.at > (store.get('niv', null)?.at || 0)) store.set('niv', num0(o.niv, ['p', 'at', 'odo'])); fillsUi(); tripsUi();
     store.set('esc', {...E0, ...store.get('esc', {})}); escUi();
-    store.set('rep', {...R, ...store.get('rep', {})}); { const L = {...store.get('log', {})}; for (const k in G0) if (!L[k] || G0[k].d > L[k].d) L[k] = G0[k]; store.set('log', L); } // gana el servicio más reciente
+    { const L = store.get('rep', {}); for (const id in L) R[id] = {...R[id], ...L[id]}; store.set('rep', R); } { const L = {...store.get('log', {})}; for (const k in G0) if (!L[k] || G0[k].d > L[k].d) L[k] = G0[k]; store.set('log', L); } // gana el servicio más reciente
     if (+o.odo > odo()) { store.set('odo', +o.odo); pOdo(); }
     $('dlg').close(); repUi(); maint(); toast('Historial agregado.');
   } catch { toast('Ese texto no es un historial copiado de esta app.'); }
@@ -660,7 +688,7 @@ function inicio() {
 }
 
 /* Secciones: cinco abajo y, dentro de algunas, sus partes arriba */
-const SEC = [['Cerebro Tahoe', {tablero:'Inicio'}], ['Revisar', {avanzado:'Valores', escaner:'Códigos', sintomas:'Síntomas'}], ['Gasolina', {consumo:'Gasolina'}], ['Servicio', {mantenimiento:'Qué toca', historial:'Historial'}], ['Ayuda', {manual:'Manual', claude:'Claude', ficha:'Ficha'}]];
+const SEC = [['Cerebro Tahoe', {tablero:'Inicio'}], ['Revisar', {avanzado:'Valores', escaner:'Códigos', sintomas:'Síntomas'}], ['Gasolina', {consumo:'Gasolina'}], ['Servicio', {mantenimiento:'Qué toca', aceite:'Aceite', historial:'Historial'}], ['Ayuda', {manual:'Manual', claude:'Claude', ficha:'Ficha'}]];
 const V = SEC.flatMap(s => Object.keys(s[1]));
 function actual() { const h = location.hash.slice(1); return V.includes(h) ? h : 'tablero'; }
 function route() {
@@ -671,6 +699,7 @@ function route() {
 }
 let abrir = null; // lo que un atajo de Inicio debe dejar abierto al llegar
 $('v-tablero').addEventListener('click', e => { const a = e.target.closest('[data-abre]'); if (a) abrir = a.dataset.abre; });
-addEventListener('hashchange', () => { route(); scrollTo(0, 0); paint(); if (abrir) { const d = $(abrir); abrir = null; d.open = true; d.scrollIntoView({block:'start'}); } });
+addEventListener('hashchange', () => { route(); if (actual() === 'aceite') aceiteUi(); scrollTo(0, 0); paint(); if (abrir) { const d = $(abrir); abrir = null; d.open = true; d.scrollIntoView({block:'start'}); } });
+navigator.storage?.persist?.().catch(() => {}); // pide al navegador no borrar lo guardado
 chips(); openTrip(); route(); intro(); state(); unidades(imperial); aiUi(); Asistente.ready.then(aiUi);
 }

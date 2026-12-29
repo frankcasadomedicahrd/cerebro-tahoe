@@ -49,7 +49,7 @@
       <label for="r-t">Qué se hizo</label><input id="r-t" maxlength="200" autocomplete="off">
       <div class="grid2"><div><label for="r-d">Fecha</label><input id="r-d" type="date"></div><div><label for="r-km">Odómetro (<span class="uo">km</span>), si lo sabes</label><input id="r-km" type="number" inputmode="numeric" min="0"></div>
       <div><label for="r-cost">Costo (RD$)</label><input id="r-cost" type="number" inputmode="decimal" min="0"></div><div><label for="r-who">Taller</label><input id="r-who" maxlength="80" autocomplete="off"></div>
-      <div><label for="r-until">Garantía hasta</label><input id="r-until" type="date"></div></div>
+      <div><label for="r-until">Garantía hasta</label><input id="r-until" type="date"></div><div><label for="r-next">Próximo cambio a los (<span class="uo">km</span>)</label><input id="r-next" type="number" inputmode="numeric" min="0"></div></div>
       <div><label for="r-note">Notas</label><textarea id="r-note" rows="2" maxlength="600"></textarea></div><div class="actions"><button id="r-add">Guardar</button><button id="r-cancel" class="small" hidden>Cancelar</button></div></details>
     <div id="reps"></div>
     <div class="actions"><button id="h-copy" class="small">Copiar historial</button><button id="h-paste" class="small">Pegar historial</button></div><p class="note">Copiar y pegar sirve para llevarlo de una página a otra. Al pegar se agrega lo que falte, sin borrar nada.</p>
@@ -58,7 +58,7 @@
     <div class="wrap">
       <div id="tanque"></div>
       <p id="f-hint" class="brain" hidden></p>
-      <details class="sec" id="fillbox"><summary><h2>Anotar gasolina</h2></summary>
+      <details class="sec prim" id="fillbox"><summary><h2>Anotar gasolina</h2></summary>
       <p>No hace falta llenar el tanque ni dejar que se acabe. Anota los galones y en qué nivel quedó la aguja: con dos tanqueos la app calcula tu consumo, y con cada uno se vuelve más exacta.</p>
       <div class="grid2"><div><label for="f-gal">Galones</label><input id="f-gal" type="number" inputmode="decimal" min="0" step="0.01"></div><div><label for="f-odo">Odómetro (<span class="uo">km</span>)</label><input id="f-odo" type="number" inputmode="numeric" min="0"></div>
       <div><label for="f-niv">Nivel después de echar</label><select id="f-niv"><option value="">Elige el nivel</option><option value="100">Lleno</option><option value="87.5">7/8</option><option value="75">3/4</option><option value="62.5">5/8</option><option value="50">1/2</option><option value="37.5">3/8</option><option value="25">1/4</option><option value="12.5">1/8</option></select></div>
@@ -113,6 +113,16 @@
     <div class="actions"><a class="btn" href="#historial">Ver o agregar trabajos</a><button id="s-paste" class="small">Pegar historial</button></div>
     <div id="maint"></div><div><label for="use">Uso</label><select id="use"><option value="s">Severo: calor, tapones, lomas o remolque</option><option value="n">Normal</option></select></div><div class="actions"><button id="parts" class="small">Copiar lista de piezas</button></div>
     <p class="note">El manual clasifica el calor y el tráfico pesado como uso severo: en Santo Domingo, usa ese. Intervalos del programa GM 2016, convertidos de millas; la rotación sigue el manual de México. Las piezas marcadas "por desgaste" son orientación general de Chevrolet: mide antes de cambiar.</p>
+  </div></section>
+  <section id="v-aceite" hidden><div class="wrap">
+    <div id="ac-top"></div>
+    <details class="sec prim" id="ac-form"><summary><h2>Anotar cambio de aceite</h2></summary>
+      <div class="grid2"><div><label for="ac-d">Fecha</label><input id="ac-d" type="date"></div><div><label for="ac-km">Odómetro (<span class="uo">km</span>)</label><input id="ac-km" type="number" inputmode="numeric" min="0"></div>
+      <div><label for="ac-next">Próximo cambio según la factura (<span class="uo">km</span>)</label><input id="ac-next" type="number" inputmode="numeric" min="0"></div><div><label for="ac-cost">Costo (RD$)</label><input id="ac-cost" type="number" inputmode="decimal" min="0"></div>
+      <div><label for="ac-who">Taller</label><input id="ac-who" maxlength="80" autocomplete="off"></div></div>
+      <div><label for="ac-note">Aceite, filtro y observaciones</label><textarea id="ac-note" rows="2" maxlength="600"></textarea></div><div class="actions"><button id="ac-add">Guardar cambio</button></div></details>
+    <h2>Cambios hechos</h2><p id="ac-sum" class="note"></p><div id="ac-list"></div>
+    <details class="sec"><summary><h2>Qué aceite lleva</h2></summary><div id="ac-spec"></div></details>
   </div></section>
   <section id="v-ficha" hidden><div class="wrap">
     <details class="sec"><summary><h2>Recalls de este modelo</h2></summary><p>Que aparezcan aquí no significa que tu VIN esté incluido. Compruébalo en NHTSA o con Santo Domingo Motors, representante de Chevrolet en el país. En los vehículos incluidos, la reparación es gratuita.</p><div id="recalls"></div></details>

@@ -2,40 +2,42 @@
 <html lang="es"><head><meta charset="utf-8">
 <title>Cerebro Tahoe</title>
 <meta name="claude:search" content="Asistente de diagnóstico y mantenimiento para Chevrolet Tahoe 2016 4x4 5.3L V8. Muestra indicadores OBD-II en vivo, dice si cada valor está dentro o fuera de su rango, busca piezas y procedimientos en el manual con diagramas, guarda el historial de mantenimiento, mide el consumo y responde preguntas con Claude.">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="stylesheet" href="style.css">
 </head><body>
 <header>
   <div class="wrap top">
-    <div><h1>Cerebro Tahoe</h1><p id="status">2016 · 4x4 · 5.3L V8</p></div>
+    <div><h1 id="titulo">Cerebro Tahoe</h1><p id="status">Sin conectar</p></div>
     <div class="hbtn"><button id="units"><span>km</span><span>mi</span></button><button id="connect" class="light">Conectar</button></div>
   </div>
-  <nav class="wrap scroll" aria-label="Secciones">
-    <a href="#tablero">Tablero</a><a href="#avanzado">Avanzado</a><a href="#manual">Manual</a><a href="#historial">Historial</a><a href="#claude">Claude</a><a href="#escaner">Escáner</a><a href="#consumo">Consumo</a><a href="#mantenimiento">Servicio</a><a href="#sintomas">Síntomas</a><a href="#ficha">Ficha</a>
-  </nav>
+  <nav id="tabs" aria-label="Secciones"><a href="#tablero"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 11 12 4l8.5 7M6 9.5V20h12V9.5"/></svg>Inicio</a><a href="#avanzado"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12.5h4l3-7 4 13 3-6h4"/></svg>Revisar</a><a href="#consumo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V5h9v15M3.5 20h12M7.5 8.5h4M14 11h2.5v5.5a1.75 1.75 0 0 0 3.5 0V9l-3-3"/></svg>Gasolina</a><a href="#mantenimiento"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6.5a4 4 0 0 1 5-1L17 8l.5 2 2 .5 2-2.500a4 4 0 0 1-5.500 5L9 20.500a2 2 0 0 1-3-3l7.500-7a4 4 0 0 1 1-4Z"/></svg>Servicio</a><a href="#manual"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M9.500 9.700a2.500 2.500 0 1 1 3.700 2.200c-.8.450-1.200 1-1.200 1.900M12 16.700v.1"/></svg>Ayuda</a></nav>
 </header>
 <div id="simbar" hidden><div class="wrap">Datos simulados. No son de tu vehículo.</div></div>
 <div id="alerts" aria-live="polite"></div>
+<div class="wrap"><p id="coach" hidden></p><nav id="sub" aria-label="Partes de esta sección" hidden></nav></div>
 <main>
-  <section id="v-tablero">
-    <div class="dash"><div class="wrap">
-      <div id="dials"></div>
-      <div id="start"><p id="startmsg"></p><button id="demo" class="ghost">Ver demostración</button></div>
-    </div></div>
-    <div class="wrap"><details class="item" id="diag" hidden><summary><h3>Detalle de la conexión</h3></summary><pre id="diagout"></pre><button id="diagcopy" class="small">Copiar detalle</button></details></div>
-    <div class="wrap"><h2>Señales del motor</h2><div class="actions"><button id="snap">Copiar lectura para Claude</button></div><div id="tiles"></div>
-    <p class="note">Las señales marcadas "GM" no son parte de la norma OBD-II. Compáralas con el tablero antes de confiar en ellas.</p></div>
-  </section>
+  <section id="v-tablero"><div class="wrap">
+    <div id="dials" hidden></div>
+    <div class="actions" id="vivo" hidden><button id="snap" class="small ancha">Copiar lectura para Claude</button></div>
+    <div id="start"><p id="startmsg" role="status"></p><div class="actions"><button id="connect2">Conectar el adaptador</button><button id="demo" class="small">Ver demostración</button></div></div>
+    <details class="item" id="diag" hidden><summary><h3>Detalle de la conexión</h3></summary><pre id="diagout"></pre><button id="diagcopy" class="small">Copiar detalle</button></details>
+    <h2>Cómo está tu Tahoe</h2>
+    <div class="cards"><a class="card" id="i-motor" href="#avanzado"><span class="cl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12.5h4l3-7 4 13 3-6h4"/></svg>Motor<span class="tag"></span></span><b></b><span class="cs"></span></a><a class="card" id="i-gas" href="#consumo"><span class="cl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V5h9v15M3.5 20h12M7.5 8.5h4M14 11h2.5v5.5a1.75 1.75 0 0 0 3.5 0V9l-3-3"/></svg>Gasolina<span class="tag"></span></span><b></b><span class="cs"></span></a><a class="card" id="i-serv" href="#mantenimiento"><span class="cl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6.5a4 4 0 0 1 5-1L17 8l.5 2 2 .5 2-2.500a4 4 0 0 1-5.500 5L9 20.500a2 2 0 0 1-3-3l7.500-7a4 4 0 0 1 1-4Z"/></svg>Servicio<span class="tag"></span></span><b></b><span class="cs"></span></a></div>
+    <h2>Qué quieres hacer</h2>
+    <div class="quick"><a href="#escaner"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M7.500 12h9"/></svg>Escanear códigos</a><a href="#consumo" data-abre="fillbox"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V5h9v15M3.5 20h12M7.5 8.5h4M14 11h2.5v5.5a1.75 1.75 0 0 0 3.5 0V9l-3-3"/></svg>Anotar gasolina</a><a href="#historial" data-abre="r-form"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.500h9l3.500 3.500V20.500H6zM12 10v6M9 13h6"/></svg>Anotar un trabajo</a><a href="#sintomas"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.500" cy="10.500" r="6"/><path d="m15 15 5 5"/></svg>Buscar una falla</a></div>
+    <details class="sec" id="datos"><summary><h2>Todos los datos del motor</h2></summary><div id="tiles"></div>
+    <p class="note">Las señales marcadas "GM" no son parte de la norma OBD-II. Compáralas con el tablero de la camioneta antes de confiar en ellas.</p></details>
+  </div></section>
   <section id="v-avanzado" hidden>
     <div class="dash"><div class="wrap"><p id="x-state"></p><h2 id="x-top" class="big"></h2><p id="x-sub"></p><ul id="x-do"></ul><div id="x-act" class="actions"></div></div></div>
     <div class="wrap">
       <p id="x-src" class="note" role="status"></p>
       <div id="x-more"></div>
       <div id="x-rows"></div>
-      <h2>Prueba de mezcla</h2><p>Compara el ralentí con 2,500 rpm para saber dónde buscar. Motor caliente, en Park, al aire libre y con el aire apagado.</p>
-      <div class="actions"><button id="x-lo" class="small">1. Medir en ralentí</button><button id="x-hi" class="small">2. Medir a 2,500 rpm</button></div><div id="x-mix" role="status"></div>
-      <h2>Analizar una lectura copiada</h2><p>Si conectas el adaptador en otra página, toca allá "Copiar lectura para Claude" y pégala aquí.</p>
-      <label for="x-txt">Lectura</label><textarea id="x-txt" rows="3"></textarea><div class="actions"><button id="x-paste" class="small">Analizar</button><button id="x-clear" class="small" hidden>Quitar lectura</button></div>
+      <details class="sec"><summary><h2>Prueba de mezcla</h2></summary><p>Compara el ralentí con 2,500 rpm para saber dónde buscar. Motor caliente, en Park, al aire libre y con el aire apagado.</p>
+      <div class="actions"><button id="x-lo" class="small">1. Medir en ralentí</button><button id="x-hi" class="small">2. Medir a 2,500 rpm</button></div><div id="x-mix" role="status"></div></details>
+      <details class="sec"><summary><h2>Analizar una lectura copiada</h2></summary><p>Si conectas el adaptador en otra página, toca allá "Copiar lectura para Claude" y pégala aquí.</p>
+      <label for="x-txt">Lectura</label><textarea id="x-txt" rows="3"></textarea><div class="actions"><button id="x-paste" class="small">Analizar</button><button id="x-clear" class="small" hidden>Quitar lectura</button></div></details>
       <p class="note">Los rangos marcados "orientativo" son práctica común de diagnóstico, no límites de GM. Confirma con el manual de taller antes de cambiar piezas.</p>
     </div></section>
   <section id="v-manual" hidden><div class="wrap">
@@ -53,22 +55,22 @@
     <div class="actions"><button id="h-copy" class="small">Copiar historial</button><button id="h-paste" class="small">Pegar historial</button></div><p class="note">Copiar y pegar sirve para llevarlo de una página a otra. Al pegar se agrega lo que falte, sin borrar nada.</p>
   </div></section>
   <section id="v-consumo" hidden>
-    <div class="dash"><div class="wrap"><div id="eco"></div><div id="ecobar"></div><p id="coach" hidden></p></div></div>
     <div class="wrap">
-      <p id="econote" class="note" role="status"></p>
-      <h2>Lo que te queda en el tanque</h2><div id="tanque"></div>
-      <div class="grid2"><div><label for="umb">Echo gasolina cuando baja a</label><select id="umb"><option value="50">1/2 tanque</option><option value="37.5">3/8</option><option value="25">1/4</option><option value="12.5">1/8</option></select></div><div><label for="t-niv">Corregir el nivel a mano</label><select id="t-niv"><option value="">Elige lo que marca la aguja</option><option value="100">Lleno</option><option value="87.5">7/8</option><option value="75">3/4</option><option value="62.5">5/8</option><option value="50">1/2</option><option value="37.5">3/8</option><option value="25">1/4</option><option value="12.5">1/8</option></select></div></div>
-      <h2>Cómo estás manejando</h2><div id="sigue"></div><div id="advice"></div>
-      <h2>Tanqueo</h2>
-      <p>No hace falta llenar el tanque ni dejar que se acabe. Anota los galones y en qué nivel quedó la aguja: con dos tanqueos la app calcula tu consumo, y con cada uno se vuelve más exacta.</p><p id="f-hint" class="brain" hidden></p>
+      <div id="tanque"></div>
+      <p id="f-hint" class="brain" hidden></p>
+      <details class="sec" id="fillbox"><summary><h2>Anotar gasolina</h2></summary>
+      <p>No hace falta llenar el tanque ni dejar que se acabe. Anota los galones y en qué nivel quedó la aguja: con dos tanqueos la app calcula tu consumo, y con cada uno se vuelve más exacta.</p>
       <div class="grid2"><div><label for="f-gal">Galones</label><input id="f-gal" type="number" inputmode="decimal" min="0" step="0.01"></div><div><label for="f-odo">Odómetro (<span class="uo">km</span>)</label><input id="f-odo" type="number" inputmode="numeric" min="0"></div>
       <div><label for="f-niv">Nivel después de echar</label><select id="f-niv"><option value="">Elige el nivel</option><option value="100">Lleno</option><option value="87.5">7/8</option><option value="75">3/4</option><option value="62.5">5/8</option><option value="50">1/2</option><option value="37.5">3/8</option><option value="25">1/4</option><option value="12.5">1/8</option></select></div>
       <div><label for="gas">Gasolina</label><select id="gas"><option value="premium">Premium, 95 RON</option><option value="regular">Regular, 89 RON</option></select></div><div><label for="price">Precio por galón (RD$)</label><input id="price" type="number" inputmode="decimal" min="0" step="0.1"></div></div>
       <p id="gasnote" class="note"></p>
-      <div class="actions"><button id="fill">Guardar tanqueo</button></div>
-      <div id="fills"></div>
-      <div id="rutas"></div><h2>Viajes</h2><p>Ponle nombre a cada recorrido, por ejemplo "Casa a trabajo", para comparar cuánto gastas en la misma ruta.</p><div class="actions"><button id="newtrip" class="small">Empezar viaje nuevo</button></div><div id="trips"></div>
-      <h2>Gastar menos, según el manual</h2><div id="ecotips"></div>
+      <div class="actions"><button id="fill">Guardar tanqueo</button></div></details>
+      <details class="sec"><summary><h2>Gasolina anotada</h2></summary><div id="fills"></div></details>
+      <details class="sec"><summary><h2>Ajustar nivel y aviso</h2></summary><div class="grid2"><div><label for="umb">Echo gasolina cuando baja a</label><select id="umb"><option value="50">1/2 tanque</option><option value="37.5">3/8</option><option value="25">1/4</option><option value="12.5">1/8</option></select></div><div><label for="t-niv">Corregir el nivel a mano</label><select id="t-niv"><option value="">Elige lo que marca la aguja</option><option value="100">Lleno</option><option value="87.5">7/8</option><option value="75">3/4</option><option value="62.5">5/8</option><option value="50">1/2</option><option value="37.5">3/8</option><option value="25">1/4</option><option value="12.5">1/8</option></select></div></div></details>
+      <h2>Tu consumo</h2><div id="eco"></div><div id="ecobar"></div><p id="econote" class="note" role="status"></p>
+      <h2>Cómo ahorrar</h2><div id="sigue"></div><div id="advice"></div>
+      <details class="sec"><summary><h2>Tus viajes y rutas</h2></summary><div id="rutas"></div><p>Ponle nombre a cada recorrido, por ejemplo "Casa a trabajo", para comparar cuánto gastas en la misma ruta.</p><div class="actions"><button id="newtrip" class="small">Empezar viaje nuevo</button></div><div id="trips"></div></details>
+      <details class="sec"><summary><h2>Consejos del manual</h2></summary><div id="ecotips"></div></details>
     </div>
   </section>
   <section id="v-claude" hidden><div class="wrap">
@@ -84,41 +86,40 @@
   </div></section>
   <section id="v-escaner" hidden><div class="wrap">
     <h2>Códigos de falla</h2>
-    <div class="actions"><button id="scan">Escanear</button><button id="clear" class="small" hidden>Borrar códigos</button><button id="copy" class="small" hidden>Copiar informe</button><button id="ask" class="small" hidden>Preguntar a Claude</button></div>
+    <div class="actions"><button id="scan" class="ancha">Escanear ahora</button><button id="clear" class="small" hidden>Borrar códigos</button><button id="copy" class="small" hidden>Copiar informe</button><button id="ask" class="small" hidden>Preguntar a Claude</button></div>
     <p id="scanmsg" class="note" role="status">Conecta el adaptador y pulsa Escanear.</p>
     <ol id="pasos" class="pasos" hidden></ol>
     <div id="scanout"></div>
-    <h2>Historial de escaneos</h2><p id="escsum" class="note"></p>
-    <div id="eschist"></div>
-    <h2>Buscar un código</h2>
+    <details class="sec"><summary><h2>Buscar un código</h2></summary>
     <label for="code">Escribe el código que te dieron, por ejemplo P0304</label>
     <input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false">
-    <div id="codeout"></div>
-    <h2>Prueba de batería</h2>
+    <div id="codeout"></div></details>
+      <details class="sec"><summary><h2>Prueba de batería</h2></summary>
     <p>Mide con el motor apagado y luego encendido.</p>
-    <div class="actions"><button id="bat" class="small">Medir ahora</button></div><div id="batout" role="status"></div>
+    <div class="actions"><button id="bat" class="small">Medir ahora</button></div><div id="batout" role="status"></div></details>
+      <details class="sec"><summary><h2>Escaneos anteriores</h2></summary><p id="escsum" class="note"></p>
+    <div id="eschist"></div></details>
   </div></section>
   <section id="v-sintomas" hidden><div class="wrap">
     <h2>¿Qué hace la camioneta?</h2>
     <label for="q">Describe el problema</label><input id="q" placeholder="ruido, freno, aire, vibra…" autocomplete="off">
     <div id="sym"></div>
-    <h2>Optimizar</h2><div id="tune"></div>
-  </div></section>
+    <details class="sec"><summary><h2>Optimizar</h2></summary><div id="tune"></div></details>
+      </div></section>
   <section id="v-mantenimiento" hidden><div class="wrap">
-    <h2>Trabajos hechos</h2><div id="ultimos"></div>
+    <div class="odo"><label for="odo">Odómetro (<span class="uo">km</span>)</label><input id="odo" type="number" inputmode="numeric" min="0" max="999999"></div>
+    <p id="odonote" class="note"></p>
+    <h2>Últimos trabajos</h2><div id="ultimos"></div>
     <div class="actions"><a class="btn" href="#historial">Ver o agregar trabajos</a><button id="s-paste" class="small">Pegar historial</button></div>
-    <h2>Piezas y servicios por odómetro</h2>
-    <div class="grid2"><div><label for="odo">Odómetro (<span class="uo">km</span>)</label><input id="odo" type="number" inputmode="numeric" min="0" max="999999"></div>
-    <div><label for="use">Uso</label><select id="use"><option value="s">Severo: calor, tapones, lomas o remolque</option><option value="n">Normal</option></select></div></div>
-    <p id="odonote" class="note"></p><div class="actions"><button id="parts" class="small">Copiar lista de piezas</button></div><div id="maint"></div>
+    <div id="maint"></div><div><label for="use">Uso</label><select id="use"><option value="s">Severo: calor, tapones, lomas o remolque</option><option value="n">Normal</option></select></div><div class="actions"><button id="parts" class="small">Copiar lista de piezas</button></div>
     <p class="note">El manual clasifica el calor y el tráfico pesado como uso severo: en Santo Domingo, usa ese. Intervalos del programa GM 2016, convertidos de millas; la rotación sigue el manual de México. Las piezas marcadas "por desgaste" son orientación general de Chevrolet: mide antes de cambiar.</p>
   </div></section>
   <section id="v-ficha" hidden><div class="wrap">
-    <h2>Recalls de este modelo</h2><p>Que aparezcan aquí no significa que tu VIN esté incluido. Compruébalo en NHTSA o con Santo Domingo Motors, representante de Chevrolet en el país. En los vehículos incluidos, la reparación es gratuita.</p><div id="recalls"></div>
-    <h2>Capacidades y piezas</h2><table id="specs"></table>
-    <h2>Fusibles</h2><p>El amperaje está grabado en cada fusible. Reemplázalo siempre por uno igual.</p><div id="fuses"></div>
-    <h2>Manuales y fuentes</h2><ul id="links"></ul>
-  </div></section>
+    <details class="sec"><summary><h2>Recalls de este modelo</h2></summary><p>Que aparezcan aquí no significa que tu VIN esté incluido. Compruébalo en NHTSA o con Santo Domingo Motors, representante de Chevrolet en el país. En los vehículos incluidos, la reparación es gratuita.</p><div id="recalls"></div></details>
+      <details class="sec"><summary><h2>Capacidades y piezas</h2></summary><table id="specs"></table></details>
+      <details class="sec"><summary><h2>Fusibles</h2></summary><p>El amperaje está grabado en cada fusible. Reemplázalo siempre por uno igual.</p><div id="fuses"></div></details>
+      <details class="sec"><summary><h2>Manuales y fuentes</h2></summary><ul id="links"></ul></details>
+      </div></section>
 </main>
 <footer class="wrap"><p id="sync" class="note" role="status">Los datos se guardan solo en este dispositivo.</p></footer>
 <dialog id="dlg"><div id="dlgbody"></div></dialog>

@@ -77,6 +77,8 @@ const Transports = (() => {
     }
     return {async open(d) { on = d; }, send(s) { const c = s.trim(); setTimeout(() => on(reply(c) + '\r\r>'), 25); }, close() { on = () => {}; }};
   }
-  return {puedeVolver:() => !!ultimo, android, webBluetooth, demo, isAndroidApp:() => typeof Native !== 'undefined', hasWebBt:() => !!navigator.bluetooth};
+  return {puedeVolver:() => !!ultimo, elegido:() => ultimo && {id:ultimo.id, n:ultimo.name || ''},
+    // Busca el adaptador de la última vez entre los que el navegador ya permitió.
+    async recuerda(g) { try { const L = await limit(navigator.bluetooth.getDevices(), 5000, 'x'); ultimo ||= L.find(d => g.id && d.id === g.id) || (g.n && L.filter(d => d.name === g.n).length === 1 ? L.find(d => d.name === g.n) : null) || null; } catch {} return !!ultimo; }, android, webBluetooth, demo, isAndroidApp:() => typeof Native !== 'undefined', hasWebBt:() => !!navigator.bluetooth};
 })();
 if (typeof module !== 'undefined') module.exports = Transports;

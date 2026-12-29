@@ -1,4 +1,5 @@
 {
+const VER = new URL(document.currentScript?.src || 'x:').searchParams.get('v'); // solo en la copia pública, la pone sellar.sh
 const $ = i => document.getElementById(i);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const mem = {}; // respaldo si el navegador no permite guardar
@@ -55,7 +56,7 @@ function paint() {
 const cx = t => { $('connect').textContent = t; $('connect2').textContent = t === 'Conectar' ? 'Conectar el adaptador' : t; };
 function state(msg) {
   $('status').textContent = msg || 'Sin conectar'; document.body.classList.toggle('on', !!link); cx(link ? 'Desconectar' : 'Conectar'); $('connect').disabled = false;
-  $('start').hidden = !!link; $('simbar').hidden = !(link && demoOn);
+  $('start').hidden = !!link; $('otro').hidden = !Transports.puedeVolver(); $('simbar').hidden = !(link && demoOn);
 }
 function toast(m) { const d = document.createElement('div'); d.className = 'toast'; d.setAttribute('role', 'status'); d.textContent = m; document.body.append(d); setTimeout(() => d.remove(), 5000); }
 
@@ -67,13 +68,13 @@ function diag(err) {
 }
 async function start(io, demo) {
   disconnect(); const me = ++session; busyIo = io; cx('Cancelar');
-  steps = []; stepAt = Date.now(); if (demo) diag(); else { let top = false; try { top = window.top === window; } catch {} steps.push(`Navegador: ${navigator.userAgent}`, `Página ${top ? 'principal' : 'dentro de otra'}; Bluetooth: ${navigator.bluetooth ? Object.getOwnPropertyNames(Object.getPrototypeOf(navigator.bluetooth)).concat(Object.keys(navigator.bluetooth)).join(' ').slice(0, 200) : 'no'}`); } $('status').textContent = 'Conectando…'; $('startmsg').textContent = 'Conectando. Puede tardar unos segundos.';
+  steps = []; stepAt = Date.now(); if (demo) diag(); else { let top = false; try { top = window.top === window; } catch {} steps.push(`Versión: ${VER || 'privada'}`, `Navegador: ${navigator.userAgent}`, `Página ${top ? 'principal' : 'dentro de otra'}; Bluetooth: ${navigator.bluetooth ? Object.getOwnPropertyNames(Object.getPrototypeOf(navigator.bluetooth)).concat(Object.keys(navigator.bluetooth)).join(' ').slice(0, 200) : 'no'}`); } $('status').textContent = 'Conectando…'; $('startmsg').textContent = 'Conectando. Puede tardar unos segundos.';
   const l = new OBD.Link(io);
   try {
     await io.open(s => l.onData(s), m => { if (session === me) { disconnect(); if (demo || !volver()) intro(m || 'Se perdió la conexión.'); } });
     const id = await l.init();
     if (session !== me) { io.close(); return; }
-    busyIo = null; if (!demo) step('Conectado: ' + id);
+    busyIo = null; if (!demo) { step('Conectado: ' + id); const g = Transports.elegido(); if (g) store.set('ble', g); }
     link = l; demoOn = demo; vals = {}; seen = {}; dur = {}; leida = {}; hist = {}; fase = null; tocado = {}; ultPito = 0; vela(); last = null; nivS = sube = null; golpe = null; renderScan(); openTrip(); state(demo ? 'Demostración' : 'Conectado'); paint(); if (!demo) readOdo(l); loop(l);
   } catch (e) { l.closed = true; try { io.close(); } catch {} if (session === me) { busyIo = null; if (!demo) diag(e.message); state(); intro(e.message); } }
 }
@@ -104,24 +105,27 @@ $('dlg').addEventListener('close', () => { if (Transports.isAndroidApp()) Native
 $('connect2').hidden = !(Transports.isAndroidApp() || Transports.hasWebBt()); if ($('connect2').hidden) document.querySelector('.cards').after($('start')); // sin Bluetooth aquí, primero el estado
 $('connect2').onclick = () => $('connect').click();
 // Si la conexión se cae sin que la cortes, vuelve al mismo adaptador. En segundo plano iPhone detiene la página: se intenta al regresar.
-let pend = false, intentos = 0, tVuelve = 0, volviendo = false;
-const REINTENTO = {max:6, ms:3000}, dejar = () => { pend = false; intentos = 0; clearTimeout(tVuelve); };
+let ausente = false, pend = false, intentos = 0, tVuelve = 0, volviendo = false;
+const REINTENTO = {max:6, ms:4000}, dejar = () => { pend = ausente = false; intentos = 0; clearTimeout(tVuelve); };
 function volver() {
   if (Transports.isAndroidApp() || !Transports.puedeVolver()) return false;
   pend = true; if (volviendo) return true; clearTimeout(tVuelve);
   if (document.hidden) { intro('Conexión en pausa. Se reconecta al volver a esta pantalla.'); return true; }
-  if (intentos >= REINTENTO.max) { dejar(); intro('No pude reconectar. Comprueba que el vehículo esté encendido y pulsa Conectar.'); return true; }
+  if (intentos >= REINTENTO.max) { dejar(); ausente = true; intro('No encontré tu adaptador. Comprueba que esté enchufado y el vehículo encendido. Lo busco otra vez cuando vuelvas a esta pantalla, o pulsa Conectar.'); return true; }
   intentos++; volviendo = true; (async () => {
     try { await start(Transports.webBluetooth(step, 1, true), false); } finally { volviendo = false; }
-    if (link) { dejar(); toast('Conexión recuperada.'); } else if (pend) { if (!document.hidden) intro('Se cayó la conexión. Reintentando…'); tVuelve = setTimeout(volver, REINTENTO.ms * intentos); }
+    if (link) { dejar(); toast(sonOn() && !listo ? 'Conectado. Toca la pantalla una vez para activar los pitidos.' : 'Conexión recuperada.'); } else if (pend) { if (!document.hidden) intro('No conectó. Reintentando…'); tVuelve = setTimeout(volver, REINTENTO.ms); }
   })(); return true;
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && pend && !link) { intentos = 0; volver(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !link && !busyIo) { if (pend) { intentos = 0; volver(); } else if (ausente) solo(); } });
+// Al abrir la app busca el mismo adaptador, sin lista. Tres intentos: si el vehículo está apagado, no insiste.
+async function solo() { const g = store.get('ble', null); if (!g || Transports.isAndroidApp() || !Transports.hasWebBt() || document.hidden) return; if (await Transports.recuerda(g) && !link && !busyIo) { intentos = REINTENTO.max - 3; volver(); } else state(); }
+$('otro').onclick = () => { dejar(); if (busyIo) $('connect').onclick(); start(Transports.webBluetooth(step), false); };
 $('connect').onclick = () => {
   dejar();
   if (busyIo) { const io = busyIo; busyIo = null; session++; try { io.close(); } catch {} diag('cancelado'); state(); return intro('Conexión cancelada.'); }
   if (link) { disconnect(); return intro(); }
-  if (!Transports.isAndroidApp()) { if (Transports.hasWebBt()) return start(Transports.webBluetooth(step), false); if (apple) return dialog('<h2>Datos en vivo en iPhone y iPad</h2><p>Safari no permite que las páginas usen Bluetooth. Instala <b>Bluefy</b>, gratis en la App Store, y abre esta página ahí. El adaptador debe ser Bluetooth LE: los de Wi-Fi y Bluetooth clásico no funcionan desde una página web.</p>' + closeBtn); return dialog('<h2>Falta la app Android</h2><p>Este navegador no puede hablar con el adaptador. Instala el archivo <b>CerebroTahoe.apk</b> en un teléfono Android, o prueba la demostración.</p>' + closeBtn); }
+  if (!Transports.isAndroidApp()) { if (Transports.hasWebBt()) return start(Transports.webBluetooth(step, 1, Transports.puedeVolver()), false); if (apple) return dialog('<h2>Datos en vivo en iPhone y iPad</h2><p>Safari no permite que las páginas usen Bluetooth. Instala <b>Bluefy</b>, gratis en la App Store, y abre esta página ahí. El adaptador debe ser Bluetooth LE: los de Wi-Fi y Bluetooth clásico no funcionan desde una página web.</p>' + closeBtn); return dialog('<h2>Falta la app Android</h2><p>Este navegador no puede hablar con el adaptador. Instala el archivo <b>CerebroTahoe.apk</b> en un teléfono Android, o prueba la demostración.</p>' + closeBtn); }
   dialog('<h2>Elige tu adaptador</h2><div class="list"><button class="small" data-c="spp">Bluetooth clásico<br><small>El más común. Empareja antes en Ajustes, PIN 1234 o 0000</small></button><button class="small" data-c="ble">Bluetooth LE<br><small>Adaptadores 4.0 o compatibles con iPhone</small></button><button class="small" data-c="wifi">Wi-Fi<br><small>Conéctate antes a la red del adaptador</small></button></div>' + closeBtn);
 };
 $('dlgbody').addEventListener('click', e => {
@@ -640,9 +644,25 @@ const asienta = v => link && !demoOn ? Object.fromEntries(Object.entries(v).map(
 // Pitidos: uno por aviso nuevo; en peligro, tres, y se repiten mientras siga. El navegador solo deja sonar después de un toque.
 let audio = null, tocado = {}, ultPito = 0, despierta = null; const sonOn = () => store.get('son', true);
 function abreAudio() { try { const C = window.AudioContext || window.webkitAudioContext; if (!C) return; audio ||= new C(); if (audio.state !== 'running') audio.resume()?.catch?.(() => {}); } catch {} }
-function pita(c) {
-  abreAudio(); if (!audio) return; try { navigator.vibrate?.(c === 'r' ? [250, 120, 250, 120, 250] : 200); } catch {}
-  for (let i = 0; i < (c === 'r' ? 3 : 1); i++) { const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + .05 + i * .32; o.type = 'square'; o.frequency.value = c === 'r' ? 1250 : 850; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.35, t + .02); g.gain.setValueAtTime(.35, t + .2); g.gain.exponentialRampToValueAtTime(.0001, t + .24); o.connect(g).connect(audio.destination); o.start(t); o.stop(t + .26); }
+// En iPhone el modo silencio calla el sonido generado (Web Audio), pero no un reproductor. Ese va primero; el generado queda de respaldo.
+let repro = null, pistas = null, listo = false, ultSon = '';
+function onda(n) { // WAV con n pitidos; 0 es silencio, para pedir permiso con el toque
+  const R = 22050, paso = .36, N = Math.round(R * (n ? n * paso + .1 : .1)), b = new DataView(new ArrayBuffer(44 + N * 2)), w = (o, t) => [...t].forEach((c, k) => b.setUint8(o + k, c.charCodeAt(0)));
+  w(0, 'RIFF'); b.setUint32(4, 36 + N * 2, true); w(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, R, true); b.setUint32(28, R * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); w(36, 'data'); b.setUint32(40, N * 2, true);
+  for (let k = 0; k < N; k++) { const t = k / R, u = t % paso, on = n && t < n * paso && u < .27, f = n > 1 ? 1500 : 1000, x = on ? Math.sign(Math.sin(2 * Math.PI * f * t)) * Math.min(1, u / .005, (.27 - u) / .005) * .85 : 0; b.setInt16(44 + k * 2, x * 32767, true); }
+  return URL.createObjectURL(new Blob([b], {type:'audio/wav'}));
+}
+function toca(c) { // '' pide permiso, 'a' aviso, 'r' peligro
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+  if (!repro) { repro = new Audio(); repro.setAttribute('playsinline', ''); pistas = {'':onda(0), a:onda(1), r:onda(3)}; }
+  repro.dataset.c = c; repro.src = pistas[c]; return Promise.resolve(repro.play());
+}
+async function pita(c) {
+  try { navigator.vibrate?.(c === 'r' ? [250, 120, 250, 120, 250] : 200); } catch {}
+  abreAudio(); try { await toca(c); listo = true; ultSon = 'reproductor'; return true; } catch (e) { ultSon = e?.name || 'error'; }
+  if (!audio) return false; await Promise.race([Promise.resolve(audio.resume?.()).catch(() => {}), new Promise(r => setTimeout(r, 400))]); if (audio.state !== 'running') { ultSon += ', audio ' + audio.state; return false; }
+  for (let i = 0; i < (c === 'r' ? 3 : 1); i++) { const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + .05 + i * .36; o.type = 'square'; o.frequency.value = c === 'r' ? 1500 : 1000; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.8, t + .02); g.gain.setValueAtTime(.8, t + .24); g.gain.exponentialRampToValueAtTime(.0001, t + .27); o.connect(g).connect(audio.destination); o.start(t); o.stop(t + .3); }
+  ultSon += ', respaldo'; return true;
 }
 function suena(L) {
   if (!sonOn() || !L.length) return; const t = Date.now(), R = L.some(h => h.c === 'r'), nuevo = L.filter(h => !(t - tocado[h.c + h.t] < 6e5)), rojo = nuevo.some(h => h.c === 'r');
@@ -650,8 +670,10 @@ function suena(L) {
   for (const h of L) tocado[h.c + h.t] ||= 0; for (const h of nuevo) tocado[h.c + h.t] = t; ultPito = t; pita(R ? 'r' : 'a');
 }
 const sonUi = () => document.querySelectorAll('[data-son]').forEach(b => { b.textContent = sonOn() ? 'Pitido de alertas: sí' : 'Pitido de alertas: no'; b.setAttribute('aria-pressed', sonOn()); });
-document.querySelectorAll('[data-son]').forEach(b => b.onclick = () => { store.set('son', !sonOn()); sonUi(); if (sonOn()) { pita('a'); toast(audio ? 'Así suena una alerta. Si no lo oyes, sube el volumen y quita el modo silencio.' : 'Este navegador no puede emitir sonidos.'); } }); sonUi();
-document.addEventListener('click', () => { if (sonOn() && audio?.state !== 'running') abreAudio(); }, true);
+document.querySelectorAll('[data-son]').forEach(b => b.onclick = () => { store.set('son', !sonOn()); sonUi(); if (sonOn()) prueba(); });
+async function prueba() { toast(await pita('r') ? 'Sonando ahora: tres pitidos. Si no los oyes, sube el volumen con los botones mientras suena y revisa que el sonido no esté saliendo por el Bluetooth de la camioneta.' : `El navegador no dejó sonar (${ultSon}). Pásale este mensaje a Claude.`); }
+document.querySelectorAll('[data-pru]').forEach(b => b.onclick = prueba); sonUi();
+document.addEventListener('click', e => { if (!sonOn()) return; if (audio?.state !== 'running') abreAudio(); if (!listo && !e.target.closest?.('[data-son],[data-pru]')) toca('').then(() => { listo = true; }, () => {}); }, true);
 const tenue = x => { try { navigator.bluetooth?.setScreenDimEnabled?.(x); } catch {} }; // propio de Bluefy
 async function vela() { if (link && !document.hidden) tenue(false); try { if (link && !document.hidden && !despierta) { despierta = await navigator.wakeLock?.request('screen') || null; despierta?.addEventListener('release', () => { despierta = null; }); if (!link) duerme(); } } catch {} } // pantalla encendida mientras haya conexión
 function duerme() { tenue(true); try { despierta?.release(); } catch {} despierta = null; }
@@ -850,5 +872,11 @@ let abrir = null; // lo que un atajo de Inicio debe dejar abierto al llegar
 $('v-tablero').addEventListener('click', e => { const a = e.target.closest('[data-abre]'); if (a) abrir = a.dataset.abre; });
 addEventListener('hashchange', () => { route(); if (actual() === 'aceite') aceiteUi(); if (actual() === 'comparar') cmpUi(); scrollTo(0, 0); paint(); if (abrir) { const d = $(abrir); abrir = null; d.open = true; d.scrollIntoView({block:'start'}); } });
 navigator.storage?.persist?.().catch(() => {}); // pide al navegador no borrar lo guardado
+// Copia pública: si hay una versión más nueva, la carga; conectado, solo avisa.
+async function alDia() {
+  if (!VER) return; try { const v = await Promise.race([fetch('version.txt?t=' + Date.now(), {cache:'no-store'}).then(r => r.text()).then(t => t.trim()), new Promise(r => setTimeout(() => r(''), 4000))]); if (!/^[0-9a-f]{8}$/.test(v) || v === VER || sessionStorage.vista === v) return;
+    if (link || busyIo) return toast('Hay una versión nueva. Se carga la próxima vez que abras la app.'); sessionStorage.vista = v; location.replace(location.pathname + '?v=' + v + location.hash); await new Promise(() => {}); } catch {}
+}
 chips(); openTrip(); route(); intro(); state(); unidades(imperial); aiUi(); cmpUi(); Asistente.ready.then(() => { iaLista = true; aiUi(); route(); if (last) renderScan(); });
+alDia().then(solo);
 }

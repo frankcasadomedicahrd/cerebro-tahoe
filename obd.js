@@ -6,7 +6,7 @@ const OBD = (() => {
     rpm:   {pid:'0C', n:2, name:'Revoluciones', u:'rpm', f:(a,b)=>(a*256+b)/4, fast:1},
     speed: {pid:'0D', n:1, name:'Velocidad', u:'km/h', f:a=>a, fast:1},
     ect:   {pid:'05', n:1, name:'Refrigerante', u:'°C', f:a=>a-40},
-    volt:  {pid:'42', n:2, name:'Voltaje', u:'V', f:(a,b)=>(a*256+b)/1000, d:1},
+    volt:  {pid:'42', n:2, name:'Voltaje', u:'V', f:(a,b)=>{ const x = (a*256+b)/1000; return x > 5 ? x : null; }, d:1},
     oil:   {pid:'5C', n:1, name:'Aceite motor', u:'°C', f:a=>a-40},
     load:  {pid:'04', n:1, name:'Carga del motor', u:'%', f:a=>a*100/255},
     tps:   {pid:'11', n:1, name:'Mariposa', u:'%', f:a=>a*100/255},

@@ -35,7 +35,7 @@ const Experto = (() => {
     eth:{g:'Combustible', src:'O', r:{off:[0, 15], cold:[0, 15], idle:[0, 15], hi:[0, 15], drive:[0, 15]}, esc:[0, 100], low:['',[]], high:['Mucho etanol estimado',['Si no usas E85, la computadora puede estar confundiendo una mezcla rica o pobre con alcohol.']]},
   };
   for (const [i, lado] of [[1, 'conductor'], [2, 'pasajero']]) {
-    const both = {g:'Combustible', src:'O', esc:[-30, 30], r:all(-10, 10), part:'purga', nota:`Banco ${i}: lado del ${lado}. Negativo: la computadora quita gasolina. Positivo: agrega.`};
+    const both = {g:'Combustible', src:'O', esc:[-30, 30], r:all(-10, 10), tol:[-15, 15], part:'purga', nota:`Banco ${i}: lado del ${lado}. Negativo: la computadora quita gasolina. Positivo: agrega. Entre 10 y 15 % la computadora lo compensa: obsérvalo, sin urgencia. Es un criterio práctico, no un límite de GM.`};
     S['ltft' + i] = {...both, peligro:[-20, 20], low:[`Sobra gasolina en el banco ${i}`,['Haz la prueba de mezcla de abajo: dice hacia dónde buscar.','Revisa que el aceite no huela a gasolina.','Prueba la válvula de purga.']], high:[`Falta gasolina o entra aire, banco ${i}`,['Busca una fuga de vacío o de escape de ese lado.','Limpia el MAF.','Si pasa en los dos bancos, mide la presión de combustible.']]};
     S['stft' + i] = {...both, low:['Está quitando gasolina ahora',['Este valor se mueve todo el tiempo. Importa si se queda ahí.']], high:['Está agregando gasolina ahora',['Este valor se mueve todo el tiempo. Importa si se queda ahí.']]};
   }
@@ -47,7 +47,7 @@ const Experto = (() => {
     if (r && k === 'oilp' && v.rpm >= 1000) { const x = Math.min(4000, v.rpm), m = x < 2000 ? 152 + (x - 1000) * .055 : 207 + (x - 2000) * .0105; r = [Math.round(m), r[1]]; }
     return r;
   }
-  // c: v dentro, a fuera, r peligro, n sin juicio
+  // c: v dentro, a fuera, r peligro, n sin juicio. tol: fuera de lo normal pero tolerable, se muestra sin avisar
   function juicio(k, v) {
     const s = S[k], x = v[k]; if (!s || x == null) return {c:'n', t:'Sin dato'};
     const [pl, ph] = s.peligro || [], e = estado(v), r = rango(k, v);
@@ -56,6 +56,7 @@ const Experto = (() => {
     if (pl != null && x <= pl && (r || k !== 'oilp') && run) return {c:'r', d:'low', t:'Peligro, bajo'};
     if (!r) return {c:'n', t:e === 'cold' ? 'Calentando' : e === 'off' ? 'Motor apagado' : 'Mídelo en ralentí'};
     if (k === 'tft' && x < r[0]) return {c:'n', t:'Calentando'};
+    if (s.tol && (x < r[0] || x > r[1]) && x >= s.tol[0] && x <= s.tol[1]) return {c:'v', tol:1, t:'Tolerable, observar'};
     if (x < r[0]) return {c:'a', d:'low', t:'Fuera, bajo'}; if (x > r[1]) return {c:'a', d:'high', t:'Fuera, alto'};
     return {c:'v', t:'Dentro'};
   }
@@ -69,11 +70,11 @@ const Experto = (() => {
     if (v.fs === 8 || v.fs === 16) add('a', v.fs === 8 ? 'La computadora no controla la mezcla' : 'Un sensor de oxígeno falla', 'Escanea: debe haber un código de sensor o de mezcla.', [], 'o2');
     const L = [v.ltft1, v.ltft2], n = x => (x > 0 ? '+' : '') + x.toFixed(1) + ' %';
     if (L.every(x => x != null) && !['off', 'no'].includes(estado(v))) {
-      const [a, b] = L, txt = `Conductor ${n(a)}, pasajero ${n(b)}.`, bad = L.some(x => Math.abs(x) > 10), c = L.some(x => Math.abs(x) >= 20) ? 'r' : 'a';
+      const [a, b] = L, txt = `Conductor ${n(a)}, pasajero ${n(b)}.`, bad = L.some(x => Math.abs(x) > S.ltft1.tol[1]), c = L.some(x => Math.abs(x) >= 20) ? 'r' : 'a';
       if (bad && a < -5 && b < -5) add(c, MIX.rico, txt + ' Una causa común pesa más que un sensor de un solo lado.', ['Haz la prueba de mezcla para separar purga o goteo de un error del MAF o de presión.','Revisa la varilla: nivel alto u olor a gasolina apunta a la bomba de alta o a un inyector.','Prueba la válvula de purga antes de comprar piezas.'], 'purga');
       else if (bad && a > 5 && b > 5) add(c, MIX.pobre, txt, ['Limpia el MAF y revisa el ducto de aire.','Busca fugas de vacío en el múltiple.','Mide la presión de combustible.'], 'maf');
       else if (bad) { const i = Math.abs(a) > Math.abs(b) ? 1 : 2, x = L[i - 1]; add(c, `Mezcla ${x < 0 ? 'rica' : 'pobre'} solo en el banco ${i}`, txt, x < 0 ? ['Sospecha un inyector que gotea o el sensor de oxígeno delantero de ese lado.'] : ['Busca una fuga de escape o de vacío de ese lado: tornillos rotos del múltiple son comunes en este motor.'], x < 0 ? 'inyectores' : 'escape'); }
-      else if (Math.abs(a - b) > 8) add('a', 'Los dos bancos no se parecen', txt + ' Lo normal es menos de 8 puntos de diferencia.', ['Repite en caliente. Si sigue, compara los sensores de oxígeno delanteros.'], 'o2');
+      else if (Math.abs(a - b) > 10) add('a', 'Los dos bancos no se parecen', txt + ' Lo normal es menos de 10 puntos de diferencia.', ['Repite en caliente. Si sigue, compara los sensores de oxígeno delanteros.'], 'o2');
     }
     if (estado(v) === 'idle' && v.maf && v.map) { // aire calculado por revoluciones y presión, llenado de 55 a 95 %
       const t = 5.328 * v.rpm / 120 * v.map / (0.287 * ((v.iat ?? 40) + 273)), q = v.maf / t;

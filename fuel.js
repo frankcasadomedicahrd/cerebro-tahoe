@@ -52,16 +52,40 @@ const Fuel = (() => {
     if (m > 15 && d.ectMax != null && d.ectMax < 80) add(900, 'a', 'El motor no llega a su temperatura', `En ${Math.round(m)} minutos no pasó de ${Math.round(d.ectMax)} °C. En frío inyecta más gasolina. Revisa nivel de refrigerante y termostato.`, 'Criterio técnico');
     if (d.tn > 120) { const a = d.tft / d.tn; if (Math.abs(a) > 10) add(800, 'a', a > 0 ? 'El motor compensa una mezcla pobre' : 'El motor compensa una mezcla rica', `Ajuste largo promedio de ${a.toFixed(1)}%. ${a > 0 ? 'Limpia el MAF y busca fugas de vacío.' : 'Revisa filtro de aire, purga EVAP e inyectores.'}`, 'Criterio técnico'); }
     if (d.idleS > 180 && d.idleL / d.L > 0.06) add(d.idleL * x.f, 'v', `${(d.idleL * x.f / LBH).toFixed(2)} galones gastados sin moverte`, `Es el ${Math.round(d.idleL / d.L * 100)}% del viaje, en ${Math.round(d.idleS / 60)} minutos parado. Apaga el motor en esperas largas, nunca en el tráfico.`, 'Manual, pág. 33');
-    if (d.fastS > 60) { const o = d.over / d.fastS, pc = Math.min(40, o / 8 * 7), loss = L * d.fastS / d.s * pc / 100; add(loss, 'v', `Ibas a ${Math.round(97 + o)} km/h de promedio en tramos rápidos`, `Bajar a 97 km/h en esos tramos mejoraría el rendimiento cerca de ${Math.max(1, Math.round(pc))}%. Usa control de velocidad cuando el camino lo permita.`, 'EPA: cerca de 7% por cada 8 km/h arriba de 97; manual, pág. 33'); }
+    if (d.fastS > 60) { const o = d.over / d.fastS, pc = Math.min(40, o / 8 * 7), loss = L * d.fastS / d.s * pc / 100; add(loss, 'v', `Ibas a ${Math.round(97 + o)} km/h de promedio en tramos rápidos`, `Bajar a 97 km/h en esos tramos mejoraría el rendimiento cerca de ${Math.max(1, Math.round(pc))}%. Usa control de velocidad cuando el camino lo permita.`, 'EPA: cerca de 7% por cada 8 km/h arriba de 97 km/h; manual, pág. 33'); }
     if (d.hard + d.brake >= 4 && d.km > 1 && (d.hard + d.brake) / d.km > 0.15) add(L * 0.1, 'v', `${d.hard} acelerones y ${d.brake} frenazos`, 'Acelera de forma pausada y suelta el acelerador antes: al desacelerar, el motor corta la gasolina.', 'EPA: el manejo brusco cuesta 15 a 30% en carretera; manual, pág. 33');
     if (d.km > 0.5 && d.km < 6 && d.ect0 != null && d.ect0 < 45) add(L * 0.1, 'v', 'Viaje corto con motor frío', 'Combina varias vueltas en una sola salida.', 'Manual, pág. 33');
     for (const [id, t, txt] of [['llantas', 'Llantas: rotación y presión', 'Mide la presión en frío y ajústala a la etiqueta de la puerta.'], ['motor', 'Filtro de aire del motor', 'Revísalo. Pieza A3181C. En este motor, un filtro tapado quita sobre todo potencia.'], ['bujias', 'Bujías', 'Pieza 41-114, calibración 0.95 a 1.10 mm. Gastadas causan fallas de encendido y consumo.'], ['aceite', 'Aceite del motor', 'Usa dexos1 0W-20: uno más espeso aumenta el consumo.']])
       if (x.due[id]) add(0.001, 'a', t, txt + ' Regístralo en Servicio cuando lo hagas.', 'Servicio vencido o sin registro');
     return r.sort((a, b) => b.n - a.n);
   }
+  /* Tanque y tanqueos parciales */
+  const TANK = 98.4 / LBH;                                 // galones, manual del propietario
+  const niv = f => f.niv ?? 100;                           // los tanqueos viejos se anotaban con el tanque lleno
+  const duda = f => niv(f) === 100 ? .02 : f.src === 's' ? .03 : .05;
+  // F: tanqueos, el más nuevo primero. Gastado = lo que echaste, más lo que bajó el nivel (o menos lo que subió).
+  function bomba(F) {
+    if (F.length < 2) return null; const a = F[0], z = F[F.length - 1], km = a.odo - z.odo;
+    const gal = F.slice(0, -1).reduce((s, x) => s + x.gal, 0) + (niv(z) - niv(a)) / 100 * TANK;
+    if (!(km > 0) || !(gal > 0)) return {raro:true};
+    const kml = km / (gal * LBH), err = Math.hypot(duda(a), duda(z)) * TANK / gal;
+    return {kml, gal, km, err, n:F.length - 1, raro:kml < 1.7 || kml > 14};
+  }
+  // Kilómetros por día según las fechas en que se conoce el odómetro. P: [{t: ms, km}]
+  function uso(P) {
+    P = P.filter(p => p.t > 0 && p.km > 0).sort((a, b) => a.t - b.t || a.km - b.km); if (P.length < 2) return null;
+    const z = P[P.length - 1], a = P.filter(p => z.t - p.t >= 7 * 864e5).pop(); if (!a || z.km <= a.km) return null;
+    return (z.km - a.km) / ((z.t - a.t) / 864e5);
+  }
+  // Parte de la gasolina que se pudo ahorrar en estos viajes con otra forma de manejar.
+  function evitable(V) {
+    const L = V.reduce((s, d) => s + d.L, 0); if (!(L > 0)) return 0;
+    return Math.min(.35, V.reduce((s, d) => s + habitos(d).reduce((q, a) => q + a.n, 0), 0) / L);
+  }
+  const habitos = d => advise({...blank(), ...d}, {codes:[], due:{}, f:1}).filter(a => a.n > .01 && a.n < 500);
   const sample = () => ({...blank(), km:18.4, L:2.92, s:2520, idleS:660, idleL:0.41, fastS:300, over:3300, hard:9, brake:6, tft:4.3 * 2300, tn:2300, ect0:34, ectMax:96});
   // Precios de la semana del 26 de diciembre de 2026 (MICM). El dueño los actualiza en la app.
   const GAS = {premium:362.10, regular:317.50, at:'2026-12-26'};
-  return {sample, GAS, rate, Trip, blank, eco, kml, EPA, calibrate, advise, KMI, GAL:LBH};
+  return {TANK, bomba, uso, evitable, habitos, sample, GAS, rate, Trip, blank, eco, kml, EPA, calibrate, advise, KMI, GAL:LBH};
 })();
 if (typeof module !== 'undefined') module.exports = Fuel;

@@ -8,7 +8,7 @@
 <header>
   <div class="wrap top">
     <div><h1>Cerebro Tahoe</h1><p id="status">2016 · 4x4 · 5.3L V8</p></div>
-    <button id="connect" class="light">Conectar</button>
+    <div class="hbtn"><button id="units"><span>km</span><span>mi</span></button><button id="connect" class="light">Conectar</button></div>
   </div>
   <nav class="wrap scroll" aria-label="Secciones">
     <a href="#tablero">Tablero</a><a href="#avanzado">Avanzado</a><a href="#manual">Manual</a><a href="#historial">Historial</a><a href="#claude">Claude</a><a href="#escaner">Escáner</a><a href="#consumo">Consumo</a><a href="#mantenimiento">Servicio</a><a href="#sintomas">Síntomas</a><a href="#ficha">Ficha</a>
@@ -23,7 +23,7 @@
       <div id="start"><p id="startmsg"></p><button id="demo" class="ghost">Ver demostración</button></div>
     </div></div>
     <div class="wrap"><details class="item" id="diag" hidden><summary><h3>Detalle de la conexión</h3></summary><pre id="diagout"></pre><button id="diagcopy" class="small">Copiar detalle</button></details></div>
-    <div class="wrap"><div class="row"><h2>Señales del motor</h2><button id="units" class="small"></button></div><div class="actions"><button id="snap">Copiar lectura para Claude</button></div><div id="tiles"></div>
+    <div class="wrap"><h2>Señales del motor</h2><div class="actions"><button id="snap">Copiar lectura para Claude</button></div><div id="tiles"></div>
     <p class="note">Las señales marcadas "GM" no son parte de la norma OBD-II. Compáralas con el tablero antes de confiar en ellas.</p></div>
   </section>
   <section id="v-avanzado" hidden>
@@ -45,7 +45,7 @@
   <section id="v-historial" hidden><div class="wrap">
     <h2>Historial de mantenimiento</h2><p id="repsum" class="note"></p>    <details class="item" id="r-form"><summary><h3>Agregar un trabajo</h3></summary>
       <label for="r-t">Qué se hizo</label><input id="r-t" maxlength="200" autocomplete="off">
-      <div class="grid2"><div><label for="r-d">Fecha</label><input id="r-d" type="date"></div><div><label for="r-km">Odómetro (km), si lo sabes</label><input id="r-km" type="number" inputmode="numeric" min="0"></div>
+      <div class="grid2"><div><label for="r-d">Fecha</label><input id="r-d" type="date"></div><div><label for="r-km">Odómetro (<span class="uo">km</span>), si lo sabes</label><input id="r-km" type="number" inputmode="numeric" min="0"></div>
       <div><label for="r-cost">Costo (RD$)</label><input id="r-cost" type="number" inputmode="decimal" min="0"></div><div><label for="r-who">Taller</label><input id="r-who" maxlength="80" autocomplete="off"></div>
       <div><label for="r-until">Garantía hasta</label><input id="r-until" type="date"></div></div>
       <div><label for="r-note">Notas</label><textarea id="r-note" rows="2" maxlength="600"></textarea></div><div class="actions"><button id="r-add">Guardar</button><button id="r-cancel" class="small" hidden>Cancelar</button></div></details>
@@ -53,18 +53,21 @@
     <div class="actions"><button id="h-copy" class="small">Copiar historial</button><button id="h-paste" class="small">Pegar historial</button></div><p class="note">Copiar y pegar sirve para llevarlo de una página a otra. Al pegar se agrega lo que falte, sin borrar nada.</p>
   </div></section>
   <section id="v-consumo" hidden>
-    <div class="dash"><div class="wrap"><div id="eco"></div><div id="ecobar"></div></div></div>
+    <div class="dash"><div class="wrap"><div id="eco"></div><div id="ecobar"></div><p id="coach" hidden></p></div></div>
     <div class="wrap">
       <p id="econote" class="note" role="status"></p>
-      <h2>Qué mejorar</h2><div id="advice"></div>
+      <h2>Lo que te queda en el tanque</h2><div id="tanque"></div>
+      <div class="grid2"><div><label for="umb">Echo gasolina cuando baja a</label><select id="umb"><option value="50">1/2 tanque</option><option value="37.5">3/8</option><option value="25">1/4</option><option value="12.5">1/8</option></select></div><div><label for="t-niv">Corregir el nivel a mano</label><select id="t-niv"><option value="">Elige lo que marca la aguja</option><option value="100">Lleno</option><option value="87.5">7/8</option><option value="75">3/4</option><option value="62.5">5/8</option><option value="50">1/2</option><option value="37.5">3/8</option><option value="25">1/4</option><option value="12.5">1/8</option></select></div></div>
+      <h2>Cómo estás manejando</h2><div id="sigue"></div><div id="advice"></div>
       <h2>Tanqueo</h2>
-      <p>Llena hasta que la pistola corte y anota aquí. Con dos tanqueos llenos tienes tu consumo real, y la app corrige su medición.</p>
-      <div class="grid2"><div><label for="f-gal">Galones</label><input id="f-gal" type="number" inputmode="decimal" min="0" step="0.01"></div><div><label for="f-odo">Odómetro (km)</label><input id="f-odo" type="number" inputmode="numeric" min="0"></div>
+      <p>No hace falta llenar el tanque ni dejar que se acabe. Anota los galones y en qué nivel quedó la aguja: con dos tanqueos la app calcula tu consumo, y con cada uno se vuelve más exacta.</p><p id="f-hint" class="brain" hidden></p>
+      <div class="grid2"><div><label for="f-gal">Galones</label><input id="f-gal" type="number" inputmode="decimal" min="0" step="0.01"></div><div><label for="f-odo">Odómetro (<span class="uo">km</span>)</label><input id="f-odo" type="number" inputmode="numeric" min="0"></div>
+      <div><label for="f-niv">Nivel después de echar</label><select id="f-niv"><option value="">Elige el nivel</option><option value="100">Lleno</option><option value="87.5">7/8</option><option value="75">3/4</option><option value="62.5">5/8</option><option value="50">1/2</option><option value="37.5">3/8</option><option value="25">1/4</option><option value="12.5">1/8</option></select></div>
       <div><label for="gas">Gasolina</label><select id="gas"><option value="premium">Premium, 95 RON</option><option value="regular">Regular, 89 RON</option></select></div><div><label for="price">Precio por galón (RD$)</label><input id="price" type="number" inputmode="decimal" min="0" step="0.1"></div></div>
       <p id="gasnote" class="note"></p>
       <div class="actions"><button id="fill">Guardar tanqueo</button></div>
       <div id="fills"></div>
-      <h2>Viajes</h2><div class="actions"><button id="newtrip" class="small">Empezar viaje nuevo</button></div><div id="trips"></div>
+      <div id="rutas"></div><h2>Viajes</h2><p>Ponle nombre a cada recorrido, por ejemplo "Casa a trabajo", para comparar cuánto gastas en la misma ruta.</p><div class="actions"><button id="newtrip" class="small">Empezar viaje nuevo</button></div><div id="trips"></div>
       <h2>Gastar menos, según el manual</h2><div id="ecotips"></div>
     </div>
   </section>
@@ -105,7 +108,7 @@
     <h2>Trabajos hechos</h2><div id="ultimos"></div>
     <div class="actions"><a class="btn" href="#historial">Ver o agregar trabajos</a><button id="s-paste" class="small">Pegar historial</button></div>
     <h2>Piezas y servicios por odómetro</h2>
-    <div class="grid2"><div><label for="odo">Odómetro (km)</label><input id="odo" type="number" inputmode="numeric" min="0" max="999999"></div>
+    <div class="grid2"><div><label for="odo">Odómetro (<span class="uo">km</span>)</label><input id="odo" type="number" inputmode="numeric" min="0" max="999999"></div>
     <div><label for="use">Uso</label><select id="use"><option value="s">Severo: calor, tapones, lomas o remolque</option><option value="n">Normal</option></select></div></div>
     <p id="odonote" class="note"></p><div class="actions"><button id="parts" class="small">Copiar lista de piezas</button></div><div id="maint"></div>
     <p class="note">El manual clasifica el calor y el tráfico pesado como uso severo: en Santo Domingo, usa ese. Intervalos del programa GM 2016, convertidos de millas; la rotación sigue el manual de México. Las piezas marcadas "por desgaste" son orientación general de Chevrolet: mide antes de cambiar.</p>
@@ -119,5 +122,5 @@
 </main>
 <footer class="wrap"><p id="sync" class="note" role="status">Los datos se guardan solo en este dispositivo.</p></footer>
 <dialog id="dlg"><div id="dlgbody"></div></dialog>
-<script src="obd.js"></script><script src="transports.js"></script><script src="data.js"></script><script src="fuel.js"></script><script src="claude.js"></script><script src="experto.js"></script><script src="taller.js"></script><script src="sync.js"></script><script src="app.js"></script>
+<script src="obd.js"></script><script src="transports.js"></script><script src="data.js"></script><script src="unidades.js"></script><script src="fuel.js"></script><script src="claude.js"></script><script src="experto.js"></script><script src="taller.js"></script><script src="sync.js"></script><script src="app.js"></script>
 </body></html>

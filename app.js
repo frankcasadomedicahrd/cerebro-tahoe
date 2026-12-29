@@ -10,21 +10,28 @@ const store = {
 };
 const URG = {r:'Detente y revisa', a:'Atender pronto', v:'Puede esperar'};
 const grp = o => o <= 1 ? 'Toca ahora' : o < 2 ? 'Pronto' : o < 3 ? 'Más adelante' : 'Solo en uso severo';
-const li = a => a.map(x => `<li>${esc(x)}</li>`).join('');
+const li = a => a.map(x => `<li>${esc(ut(x))}</li>`).join('');
 let link = null, demoOn = false, vals = {}, last = null, imperial = store.get('imp', false), session = 0;
 
 // Un solo dueño del adaptador a la vez: el escaneo no se mezcla con la lectura en vivo.
 let chain = Promise.resolve();
 const lock = f => { const p = chain.catch(() => {}).then(f); chain = p; return p; };
 
-const conv = (v, u) => !imperial ? [v, u] : u === '°C' ? [v * 9 / 5 + 32, '°F'] : u === 'km/h' ? [v * 0.6214, 'mph'] : u === 'kPa' ? [v * 0.145, 'psi'] : u === 'km' ? [v * 0.6214, 'mi'] : [v, u];
+// Todo se guarda en km, °C, kPa y galones. Estas funciones solo cambian lo que se ve y lo que se escribe.
+const conv = (v, u) => imperial ? Unidades.conv(v, u) : [v, u];
+const ut = t => imperial ? Unidades.texto(t) : t;
+const disp = km => Math.round(imperial ? km / Fuel.KMI : km);
+const od = km => disp(+km).toLocaleString('es-DO') + (imperial ? ' mi' : ' km');
+// Lo escrito a km. Si no se tocó, conserva el valor original para no perder kilómetros al redondear.
+const kmIn = (v, orig) => orig && disp(orig) === v ? orig : imperial ? Math.round(v * Fuel.KMI) : v;
+const dec = (n, u, d) => n.toFixed(u === 'psi' && Math.abs(n) < 100 ? 1 : d);
 const SIG = {...OBD.PIDS, ...OBD.GM};
 const DIALS = [['rpm', 0, 6000, 5500], ['speed', 0, 200, 999], ['ect', 40, 130, 110], ['volt', 10, 16, 15.5]];
 const TILES = ['oil', 'tft', 'oilp', 'load', 'tps', 'ltft1', 'ltft2', 'stft1', 'stft2', 'map', 'iat', 'maf', 'adv', 'rail', 'baro', 'fuel', 'dist'];
 
 function show(k) {
   const v = vals[k], s = SIG[k]; if (v == null) return ['–', conv(0, s.u)[1]];
-  const [n, u] = conv(v, s.u); return [n.toFixed(s.d ?? 0), u];
+  const [n, u] = conv(v, s.u); return [dec(n, u, s.d ?? 0), u];
 }
 function dial([k, lo, hi, red]) {
   const v = vals[k], pt = (f, r) => { const a = (-225 + 270 * f) * Math.PI / 180; return [(100 + r * Math.cos(a)).toFixed(1), (100 + r * Math.sin(a)).toFixed(1)]; };
@@ -37,7 +44,6 @@ function dial([k, lo, hi, red]) {
 function paint() {
   $('dials').innerHTML = DIALS.map(d => `<div class="dial">${dial(d)}</div>`).join('');
   $('tiles').innerHTML = TILES.filter(k => !link || link.has(k)).map(k => { const [n, u] = show(k); return `<div class="tile"><span>${SIG[k].name}${SIG[k].exp ? ' (GM)' : ''}</span><div class="num">${n} <small>${u}</small></div></div>`; }).join('');
-  $('units').textContent = imperial ? 'Cambiar a km y °C' : 'Cambiar a millas y °F';
   if (!$('v-consumo').hidden) eco();
   if (!$('v-avanzado').hidden) experto();
   const h = link ? Brain.live(vals).filter(a => a.u !== 'v').map(a => `<div class="alert ${a.u}"><div class="wrap"><b>${a.t}</b>${a.d}</div></div>`).join('') : '';
@@ -64,10 +70,10 @@ async function start(io, demo) {
     const id = await l.init();
     if (session !== me) { io.close(); return; }
     busyIo = null; if (!demo) step('Conectado: ' + id);
-    link = l; demoOn = demo; vals = {}; seen = {}; last = null; renderScan(); openTrip(); state('Conectado · ' + id); paint(); if (!demo) readOdo(l); loop(l);
+    link = l; demoOn = demo; vals = {}; seen = {}; last = null; nivS = null; golpe = null; renderScan(); openTrip(); state('Conectado · ' + id); paint(); if (!demo) readOdo(l); loop(l);
   } catch (e) { l.closed = true; try { io.close(); } catch {} if (session === me) { busyIo = null; if (!demo) diag(e.message); state(); intro(e.message); } }
 }
-function disconnect() { session++; if (link && !demoOn) flush(); if (link) { link.closed = true; link.io.close(); } link = null; vals = {}; if (demoOn) { last = null; renderScan(); } demoOn = false; openTrip(); state(); paint(); }
+function disconnect() { session++; if (link && !demoOn) flush(); if (link) { link.closed = true; link.io.close(); } link = null; nivS = null; vals = {}; if (demoOn) { last = null; renderScan(); } demoOn = false; openTrip(); state(); paint(); }
 async function loop(l) {
   const slow = [...DIALS.map(d => d[0]), ...TILES, 'lam', 'eth'].filter(k => !SIG[k].fast); let i = 0, fails = 0;
   while (link === l) {
@@ -109,12 +115,23 @@ const addDev = t => (name, addr) => { if (found.has(addr) || !$('devs')) return;
 $('demo').onclick = () => start(Transports.demo(), true);
 // Lectura completa en texto: datos en vivo, escaneo y detalle de la conexión. Nunca incluye el VIN.
 function reading() {
-  const live = Object.keys(SIG).filter(k => vals[k] != null).map(k => `${SIG[k].name}: ${(+vals[k]).toFixed(SIG[k].d ?? 0)} ${SIG[k].u}`);
+  const live = Object.keys(SIG).filter(k => vals[k] != null).map(k => `${SIG[k].name}: ${show(k).join(' ')}`);
   return [`Lectura Cerebro Tahoe${demoOn ? ' (DATOS SIMULADOS)' : ''} · ${new Date().toLocaleString('es-DO')}`, live.length ? live.join('\n') : 'Sin datos en vivo.', last ? report() : 'Sin escaneo de códigos.', steps.length ? 'Conexión:\n' + steps.join('\n') : ''].filter(Boolean).join('\n\n');
 }
 $('snap').onclick = () => copyText(reading(), 'Lectura copiada, sin tu VIN. Pégala en el chat.');
 $('diagcopy').onclick = () => copyText(steps.join('\n'), 'Detalle copiado.');
-$('units').onclick = () => { imperial = !imperial; store.set('imp', imperial); fillsUi(); tripsUi(); paint(); };
+// Cambia toda la app a la vez, también lo que esté a medio escribir en un odómetro.
+function unidades(nuevo) {
+  const pend = ['f-odo', 'r-km'].map(i => [i, +$(i).value ? kmIn(+$(i).value) : 0]); imperial = nuevo;
+  pend.forEach(([i, km]) => { if (km) $(i).value = disp(km); });
+  const b = $('units'); b.setAttribute('aria-label', imperial ? 'Unidades: millas. Cambiar a kilómetros' : 'Unidades: kilómetros. Cambiar a millas'); [...b.children].forEach((x, i) => x.classList.toggle('on', !!i === imperial));
+  document.querySelectorAll('.uo').forEach(x => { x.textContent = imperial ? 'mi' : 'km'; }); pOdo();
+  $('tune').innerHTML = KB.tune.map(t => `<div class="item"><h3>${t.t}</h3><p>${ut(t.d)}</p></div>`).join('');
+  $('specs').innerHTML = '<tbody>' + KB.specs.map(s => `<tr><td>${s[0]}</td><td>${ut(s[1])}</td></tr>`).join('') + '</tbody>';
+  $('ecotips').innerHTML = KB.eco.map(e => `<div class="item"><h3>${e[0]}</h3><p>${ut(e[1])}</p><p class="note">${e[2]}</p></div>`).join('');
+  $('umb').value = store.get('umb', 25); symptoms(); maint(); repUi(); escUi(); gasUi(); fillsUi(); tripsUi(); if (last) renderScan(); $('code').oninput({target:$('code')}); if (mixD.lo || mixD.hi) mixUi(); mRe(); paint();
+}
+$('units').onclick = () => { store.set('imp', !imperial); unidades(!imperial); };
 
 /* Escáner */
 function codeCard(c, tag, open) {
@@ -157,7 +174,7 @@ function escUi() {
     const C = r.c && todos(r.c), ant = r.c && L.slice(i + 1).find(x => x[1].c)?.[1], A = ant ? todos(ant.c) : [], prev = L[i + 1]?.[1].v || {}, nue = ant ? C.filter(c => !A.includes(c)) : [], fue = ant ? A.filter(c => !C.includes(c)) : [], v = r.v || {}, K = Experto.ORDEN.filter(k => v[k] != null), fuera = K.filter(k => 'ar'.includes(Experto.juicio(k, v).c));
     const tipo = (t, c) => c.length ? `<p><b>${t}:</b> ${c.map(x => esc(x) + ` (${Brain.code(x).t})`).join(', ')}</p>` : '';
     return `<details class="item" data-e="${esc(id)}"${open.has(id) ? ' open' : ''}><summary><div class="sg"><div class="row"><h3>${esc(fechaH(r.d))}</h3><span class="tag ${C ? C.length ? 'a' : 'v' : 'n'}">${C ? C.length ? C.length + (C.length === 1 ? ' código' : ' códigos') : 'Sin códigos' : 'Solo valores'}</span></div><p>${[r.n && esc(r.n), nue.length && 'Nuevos: ' + esc(nue.join(', ')), fue.length && 'Ya no salen: ' + esc(fue.join(', ')), K.length && (fuera.length ? `${fuera.length} fuera de rango: ${fuera.map(k => SIG[k].name.toLowerCase()).join('; ')}` : 'Valores sin alarmas')].filter(Boolean).join('. ')}</p></div></summary>
-    ${r.c ? tipo('Guardados', r.c.s) + tipo('Pendientes', r.c.p) + tipo('Permanentes', r.c.m) : '<p>Lectura de valores, sin escaneo de códigos.</p>'}${r.mil != null ? `<p>Check Engine ${r.mil ? 'encendida' : 'apagada'}.${r.inc?.length ? ' Pruebas incompletas: ' + esc(r.inc.join(', ')) + '.' : ''}</p>` : ''}${r.km ? `<p>Odómetro: ${(+r.km).toLocaleString('es-DO')} km</p>` : ''}
+    ${r.c ? tipo('Guardados', r.c.s) + tipo('Pendientes', r.c.p) + tipo('Permanentes', r.c.m) : '<p>Lectura de valores, sin escaneo de códigos.</p>'}${r.mil != null ? `<p>Check Engine ${r.mil ? 'encendida' : 'apagada'}.${r.inc?.length ? ' Pruebas incompletas: ' + esc(r.inc.join(', ')) + '.' : ''}</p>` : ''}${r.km ? `<p>Odómetro: ${od(r.km)}</p>` : ''}
     ${K.length ? `<table class="hv"><thead><tr><th>Motor: ${Experto.EST[Experto.estado(v)]}</th><th>Valor</th><th>Antes</th></tr></thead><tbody>${K.map(k => { const j = Experto.juicio(k, v); return `<tr><td>${SIG[k].name}</td><td><span class="tag ${j.c === 'n' ? '' : j.c}" title="${j.t}">${num(v[k], k)}</span></td><td>${prev[k] != null ? num(prev[k], k) : '–'}</td></tr>`; }).join('')}</tbody></table>` : ''}
     <div class="actions"><button class="small" data-escq="${esc(id)}">Quitar</button></div></details>`; }).join('');
 }
@@ -169,7 +186,7 @@ $('clear').onclick = () => { if (!link) return toast('Conecta primero el adaptad
       toast(ok ? 'Códigos borrados. Escaneando de nuevo.' : 'El vehículo no confirmó el borrado.'); doScan(ok ? 'Después de borrar códigos' : ''); } catch (e) { toast(e.message); } }; };
 function report() {
   const f = L => L.map(x => `${x.code} (${Brain.code(x.code).t})`).join('; ') || 'ninguno';
-  return [`Informe Cerebro Tahoe${last.demo ? ' (DATOS SIMULADOS)' : ''} · ${last.at}`, 'Vehículo: Chevrolet Tahoe 2016 4x4 5.3L L83', odo() ? `Odómetro: ${odo()} km` : '', `Guardados: ${f(last.stored)}`, `Pendientes: ${f(last.pending)}`, `Permanentes: ${f(last.permanent)}`,
+  return [`Informe Cerebro Tahoe${last.demo ? ' (DATOS SIMULADOS)' : ''} · ${last.at}`, 'Vehículo: Chevrolet Tahoe 2016 4x4 5.3L L83', odo() ? `Odómetro: ${od(odo())}` : '', `Guardados: ${f(last.stored)}`, `Pendientes: ${f(last.pending)}`, `Permanentes: ${f(last.permanent)}`,
     'Datos en vivo: ' + (Object.keys(SIG).filter(k => vals[k] != null).map(k => `${SIG[k].name} ${show(k).join(' ')}`).join('; ') || 'sin datos'), 'Ayúdame a encontrar la causa más probable y el orden de las pruebas.'].filter(Boolean).join('\n');
 }
 $('copy').onclick = () => copyText(report(), 'Informe copiado. No incluye tu VIN.');
@@ -191,69 +208,67 @@ const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '
 function symptoms() {
   const w = norm($('q').value).split(/\s+/).map(x => ({goma:'llanta', gomas:'llanta', guia:'volante', tapon:'trafico'}[x] || x)).filter(x => x.length > 2).map(x => x.length > 5 ? x.slice(0, 5) : x);
   const L = KB.symptoms.map(s => ({s, n:w.filter(x => norm(s.k + ' ' + s.t + ' ' + s.w + ' ' + s.p.join(' ')).includes(x)).length + 3 * w.filter(x => norm(s.k + ' ' + s.t).includes(x)).length})).filter(x => !w.length || x.n).sort((a, b) => b.n - a.n);
-  $('sym').innerHTML = L.map(({s}, i) => `<details class="item" ${w.length && !i ? 'open' : ''}><summary><h3>${s.t}</h3><span class="tag ${s.u}">${URG[s.u]}</span></summary><p>${s.w}</p><ol>${li(s.p)}</ol>${s.b ? `<p class="note">Fuente: ${s.b.replace('B:', 'boletín GM').replace('N:', 'NHTSA')}</p>` : ''}</details>`).join('') || '<p>No encontré ese síntoma. Prueba con otra palabra o haz un escaneo.</p>';
+  $('sym').innerHTML = L.map(({s}, i) => `<details class="item" ${w.length && !i ? 'open' : ''}><summary><h3>${ut(s.t)}</h3><span class="tag ${s.u}">${URG[s.u]}</span></summary><p>${ut(s.w)}</p><ol>${li(s.p)}</ol>${s.b ? `<p class="note">Fuente: ${s.b.replace('B:', 'boletín GM').replace('N:', 'NHTSA')}</p>` : ''}</details>`).join('') || '<p>No encontré ese síntoma. Prueba con otra palabra o haz un escaneo.</p>';
 }
 $('q').oninput = symptoms;
-$('tune').innerHTML = KB.tune.map(t => `<div class="item"><h3>${t.t}</h3><p>${t.d}</p></div>`).join('');
-
 /* Mantenimiento */
-const odo = () => +store.get('odo', 0) || 0;
+const odo = () => +store.get('odo', 0) || 0, pOdo = () => { $('odo').value = odo() ? disp(odo()) : ''; };
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
 function due(m, log) {
   if (m.sev && store.get('use', 's') !== 's') return {o:3, t:'Solo en uso severo', c:''};
   if (!log) { // sin historial: se supone la pieza original de 2016
     const n = Math.floor(odo() / m.km); if (!odo()) return {o:1, t:'Sin registro', c:'a'};
-    if (n) return {o:.6, t:`Tocaba a los ${(n * m.km).toLocaleString('es-DO')} km`, c:'a'};
+    if (n) return {o:.6, t:`Tocaba a los ${ut((n * m.km).toLocaleString('es-DO') + ' km')}`, c:'a'};
     if (m.y && new Date().getFullYear() - 2016 >= m.y) return {o:.7, t:'Toca por edad', c:'a'};
-    const left = m.km - odo(); return {o:left < 5000 ? 1.5 : 2, t:'Faltan ' + left.toLocaleString('es-DO') + ' km', c:left < 5000 ? 'a' : 'v'};
+    const left = m.km - odo(); return {o:left < 5000 ? 1.5 : 2, t:'Faltan ' + od(left), c:left < 5000 ? 'a' : 'v'};
   }
   if (!log.km && !m.y) return {o:2, t:'Hecho, falta el kilometraje', c:'v'};
   const left = odo() && log.km ? log.km + m.km - odo() : null;
   let days = null; if (m.y) { const [Y, M, D] = log.d.split('-').map(Number); days = Math.round((new Date(Y + m.y, M - 1, D) - Date.now()) / 864e5); }
   if ((left != null && left <= 0) || (days != null && days <= 0)) return {o:0, t:'Vencido', c:'r'};
-  const s = [left != null && left.toLocaleString('es-DO') + ' km', days != null && (days > 60 ? Math.round(days / 30) + ' meses' : days + ' días')].filter(Boolean).join(' o ');
+  const s = [left != null && od(left), days != null && (days > 60 ? Math.round(days / 30) + ' meses' : days + ' días')].filter(Boolean).join(' o ');
   return {o:(left != null && left < 1500) || (days != null && days < 45) ? 1.5 : 2, t:s ? 'Faltan ' + s : 'Escribe el odómetro', c:(left != null && left < 1500) || (days != null && days < 45) ? 'a' : 'v'};
 }
 function maint() {
   $('odonote').textContent = odo() ? 'Mientras manejas con la app conectada, el odómetro avanza solo. Corrígelo cuando difiera del tablero.' : 'Escribe el odómetro para saber qué piezas tocan.';
   const log = store.get('log', {}), open = new Set([...document.querySelectorAll('#maint details[open]')].map(d => d.dataset.id));
   $('maint').innerHTML = KB.maint.map(m => ({m, s:due(m, log[m.id])})).sort((a, b) => a.s.o - b.s.o).map(({m, s}, i, A) => (g => i && grp(A[i - 1].s.o) === g ? '' : `<h3 class="grp">${g}</h3>`)(grp(s.o)) + `<details class="item" data-id="${m.id}" ${open.has(m.id) ? 'open' : ''}><summary><h3>${m.t}</h3><span class="tag ${s.c}">${s.t}</span></summary>
-    <p>${m.d}</p><p class="note">${m.wear ? 'Por desgaste, orientativo: ' : ''}Cada ${m.km.toLocaleString('es-DO')} km${m.y ? ` o ${m.y} ${m.y > 1 ? 'años' : 'año'}` : ''}${log[m.id] ? `. Último: ${esc(log[m.id].d)}${log[m.id].km ? `, ${log[m.id].km.toLocaleString('es-DO')} km` : ', kilometraje sin anotar'}` : '. Sin registro: supongo que es la pieza original'}</p><ol>${li(m.how)}</ol>
-    <div class="done"><div><label for="d-${m.id}">Fecha del servicio</label><input type="date" id="d-${m.id}" value="${today()}" max="${today()}"></div><div><label for="k-${m.id}">Odómetro (km)</label><input type="number" inputmode="numeric" min="0" id="k-${m.id}" value="${odo() || ''}"></div><button class="small" data-done="${m.id}">Registrar servicio</button>${log[m.id] ? `<button class="small" data-undo="${m.id}">Quitar registro</button>` : ''}</div></details>`).join('');
+    <p>${ut(m.d)}</p><p class="note">${m.wear ? 'Por desgaste, orientativo: ' : ''}Cada ${ut(m.km.toLocaleString('es-DO') + ' km')}${imperial ? ' aprox.' : ''}${m.y ? ` o ${m.y} ${m.y > 1 ? 'años' : 'año'}` : ''}${log[m.id] ? `. Último: ${esc(log[m.id].d)}${log[m.id].km ? `, ${od(log[m.id].km)}` : ', kilometraje sin anotar'}` : '. Sin registro: supongo que es la pieza original'}</p><ol>${li(m.how)}</ol>
+    <div class="done"><div><label for="d-${m.id}">Fecha del servicio</label><input type="date" id="d-${m.id}" value="${today()}" max="${today()}"></div><div><label for="k-${m.id}">Odómetro (${imperial ? 'mi' : 'km'})</label><input type="number" inputmode="numeric" min="0" id="k-${m.id}" value="${odo() ? disp(odo()) : ''}"></div><button class="small" data-done="${m.id}">Registrar servicio</button>${log[m.id] ? `<button class="small" data-undo="${m.id}">Quitar registro</button>` : ''}</div></details>`).join('');
 }
 $('maint').onclick = e => {
   const {done, undo} = e.target.dataset, log = store.get('log', {}); if (!done && !undo) return;
   if (undo) delete log[undo];
-  else { const d = $('d-' + done).value, km = +$('k-' + done).value; if (!d || !(km > 0)) return toast('Completa la fecha y el odómetro.'); log[done] = {d, km};
+  else { const d = $('d-' + done).value, km = kmIn(+$('k-' + done).value, odo()); if (!d || !(km > 0)) return toast('Completa la fecha y el odómetro.'); log[done] = {d, km};
     // Cada servicio queda en el historial aunque luego se repita.
-    store.set('rep', {...store.get('rep', {}), [`s-${done}-${d}`]:{d, km, t:KB.maint.find(m => m.id === done).t}}); repUi(); toast('Guardado en Servicio y en el Historial.'); if (km > odo()) { store.set('odo', km); $('odo').value = km; } }
+    store.set('rep', {...store.get('rep', {}), [`s-${done}-${d}`]:{d, km, t:KB.maint.find(m => m.id === done).t}}); repUi(); toast('Guardado en Servicio y en el Historial.'); if (km > odo()) { store.set('odo', km); pOdo(); } }
   store.set('log', log); maint();
 };
-$('odo').value = odo() || ''; $('odo').oninput = e => { store.set('odo', Math.max(0, +e.target.value || 0)); store.set('frac', 0); maint(); };
+$('odo').oninput = e => { store.set('odo', Math.max(0, kmIn(+e.target.value || 0))); store.set('frac', 0); maint(); };
 const reps = () => Object.entries(store.get('rep', {})).sort((a, b) => b[1].d.localeCompare(a[1].d));
 const dia = d => { const [y, m, x] = d.split('-').map(Number); return new Date(y, m - 1, x).toLocaleDateString('es-DO', {day:'numeric', month:'short', year:'numeric'}); };
 let editing = null;
 const RF = ['t', 'd', 'km', 'cost', 'who', 'until', 'note'];
 function repUi() {
   const L = reps(), sum = l => l.reduce((s, [, r]) => s + (+r.cost || 0), 0), years = [...new Set(L.map(([, r]) => r.d.slice(0, 4)))];
-  $('reps').innerHTML = years.map(y => { const Y = L.filter(([, r]) => r.d.startsWith(y)); return `<div class="row grp"><h3>${esc(y)}</h3>${sum(Y) ? `<span>${rd(sum(Y))}</span>` : ''}</div>` + Y.map(([id, r]) => `<div class="item"><div class="row"><h3>${esc(r.t)}</h3>${r.cost ? `<span class="tag">${rd(+r.cost)}</span>` : ''}</div><p>${esc(dia(r.d))} · ${r.km ? (+r.km).toLocaleString('es-DO') + ' km' : '<span class="tag a">falta el kilometraje</span>'}${r.who ? ' · ' + esc(r.who) : ''}</p>${r.note ? `<p>${esc(r.note)}</p>` : ''}${r.until ? `<p class="note">${r.until >= today() ? 'Garantía hasta el' : 'Garantía vencida el'} ${esc(dia(r.until))}</p>` : ''}<div class="actions"><button class="small" data-ed="${esc(id)}">Editar</button><button class="small" data-rep="${esc(id)}">Quitar</button></div></div>`).join(''); }).join('') || '<p>Todavía no hay trabajos en esta página. Agrégalos arriba, o cópialos desde tu página privada y pégalos aquí.</p>';
+  $('reps').innerHTML = years.map(y => { const Y = L.filter(([, r]) => r.d.startsWith(y)); return `<div class="row grp"><h3>${esc(y)}</h3>${sum(Y) ? `<span>${rd(sum(Y))}</span>` : ''}</div>` + Y.map(([id, r]) => `<div class="item"><div class="row"><h3>${esc(r.t)}</h3>${r.cost ? `<span class="tag">${rd(+r.cost)}</span>` : ''}</div><p>${esc(dia(r.d))} · ${r.km ? od(r.km) : '<span class="tag a">falta el kilometraje</span>'}${r.who ? ' · ' + esc(r.who) : ''}</p>${r.note ? `<p>${esc(ut(r.note))}</p>` : ''}${r.until ? `<p class="note">${r.until >= today() ? 'Garantía hasta el' : 'Garantía vencida el'} ${esc(dia(r.until))}</p>` : ''}<div class="actions"><button class="small" data-ed="${esc(id)}">Editar</button><button class="small" data-rep="${esc(id)}">Quitar</button></div></div>`).join(''); }).join('') || '<p>Todavía no hay trabajos en esta página. Agrégalos arriba, o cópialos desde tu página privada y pégalos aquí.</p>';
   $('repsum').textContent = L.length ? `${L.length} ${L.length === 1 ? 'trabajo' : 'trabajos'}${sum(L) ? `, ${rd(sum(L))} en total` : ''}.` : ''; ultimosUi();
 }
 function ultimosUi() {
-  const L = reps(); $('ultimos').innerHTML = L.length ? L.slice(0, 4).map(([, r]) => `<div class="item"><div class="row"><h3>${esc(r.t)}</h3>${r.cost ? `<span class="tag">${rd(+r.cost)}</span>` : ''}</div><p>${esc(dia(r.d))}${r.km ? ` · ${(+r.km).toLocaleString('es-DO')} km` : ''}${r.who ? ' · ' + esc(r.who) : ''}</p></div>`).join('') + (L.length > 4 ? `<p class="note">Y ${L.length - 4} más en el historial.</p>` : '') : '<p>Todavía no hay trabajos en este dispositivo. Pega tu historial o agrégalos a mano.</p>';
+  const L = reps(); $('ultimos').innerHTML = L.length ? L.slice(0, 4).map(([, r]) => `<div class="item"><div class="row"><h3>${esc(r.t)}</h3>${r.cost ? `<span class="tag">${rd(+r.cost)}</span>` : ''}</div><p>${esc(dia(r.d))}${r.km ? ` · ${od(r.km)}` : ''}${r.who ? ' · ' + esc(r.who) : ''}</p></div>`).join('') + (L.length > 4 ? `<p class="note">Y ${L.length - 4} más en el historial.</p>` : '') : '<p>Todavía no hay trabajos en este dispositivo. Pega tu historial o agrégalos a mano.</p>';
 }
-function repForm(id) { editing = id; const r = id ? store.get('rep', {})[id] : {d:today()}; RF.forEach(k => { $('r-' + k).value = r[k] ?? ''; }); $('r-cancel').hidden = !id; $('r-form').querySelector('h3').textContent = id ? 'Editar trabajo' : 'Agregar un trabajo'; $('r-form').open = !!id; if (id) $('r-form').scrollIntoView({block:'start'}); }
+function repForm(id) { editing = id; const r = id ? store.get('rep', {})[id] : {d:today()}; RF.forEach(k => { $('r-' + k).value = k === 'km' && r.km ? disp(r.km) : r[k] ?? ''; }); $('r-cancel').hidden = !id; $('r-form').querySelector('h3').textContent = id ? 'Editar trabajo' : 'Agregar un trabajo'; $('r-form').open = !!id; if (id) $('r-form').scrollIntoView({block:'start'}); }
 $('reps').onclick = e => {
   const {rep, ed} = e.target.dataset; if (ed) return repForm(ed);
   if (!rep) return; if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Toca otra vez para quitar'; return; } const L = store.get('rep', {}); delete L[rep]; store.set('rep', L); repUi();
 };
 $('r-d').max = today(); $('r-d').value = today(); $('r-cancel').onclick = () => repForm(null);
 $('r-add').onclick = () => {
-  const r = {}; for (const k of RF) { const v = $('r-' + k).value.trim(); if (k === 'km' || k === 'cost') { if (+v > 0) r[k] = +v; } else if (v) r[k] = v; }
+  const r = {}; for (const k of RF) { const v = $('r-' + k).value.trim(); if (k === 'km' || k === 'cost') { if (+v > 0) r[k] = k === 'km' ? kmIn(+v, store.get('rep', {})[editing]?.km) : +v; } else if (v) r[k] = v; }
   if (!r.d || !r.t) return toast('Completa la fecha y qué se hizo.');
   store.set('rep', {...store.get('rep', {}), [editing || Date.now().toString(36)]:r}); repForm(null); repUi(); toast('Guardado en el historial.');
 };
-$('h-copy').onclick = () => copyText('HISTORIAL-TAHOE ' + JSON.stringify({rep:store.get('rep', {}), log:store.get('log', {}), esc:store.get('esc', {}), odo:odo()}), 'Historial copiado.');
+$('h-copy').onclick = () => copyText('HISTORIAL-TAHOE ' + JSON.stringify({rep:store.get('rep', {}), log:store.get('log', {}), esc:store.get('esc', {}), odo:odo(), fills:store.get('fills', []), trips:viajes(), ...(store.get('niv', null) ? {niv:store.get('niv', null)} : {})}), 'Historial copiado.');
 $('s-paste').onclick = $('h-paste').onclick = () => dialog('<h2>Pegar historial</h2><p>Incluye mantenimiento y escaneos.</p><label for="h-txt">Texto copiado</label><textarea id="h-txt" rows="5"></textarea><p class="actions"><button data-hp>Agregar</button>' + closeBtn + '</p>');
 $('dlgbody').addEventListener('click', e => {
   if (!('hp' in e.target.dataset)) return;
@@ -263,9 +278,13 @@ $('dlgbody').addEventListener('click', e => {
     for (const m of KB.maint) { const g = o.log?.[m.id]; if (g && day.test(g.d)) G0[m.id] = {d:g.d, ...(+g.km > 0 ? {km:+g.km} : {})}; }
     const E0 = {}, cod = L => (Array.isArray(L) ? L : []).filter(c => /^[PCBU][0-9A-F]{4}$/.test(c)).slice(0, 40);
     for (const [id, r] of Object.entries(o.esc || {}).slice(0, 100)) if (/^[\w-]{1,60}$/.test(id) && r && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(r.d)) E0[id] = {d:r.d, c:r.c ? {s:cod(r.c.s), p:cod(r.c.p), m:cod(r.c.m)} : null, ...(typeof r.mil === 'boolean' ? {mil:r.mil} : {}), ...(Array.isArray(r.inc) ? {inc:r.inc.slice(0, 12).map(x => txt(x, 40))} : {}), v:Object.fromEntries(Object.entries(r.v || {}).filter(([k, x]) => (Experto.S[k] || k === 'speed') && Number.isFinite(x))), ...(+r.km > 0 ? {km:+r.km} : {}), ...(r.n ? {n:txt(r.n, 80)} : {})};
-    if (![R, G0, E0].some(x => Object.keys(x).length)) throw 0;
+    const num0 = (r, K) => Object.fromEntries(K.filter(k => Number.isFinite(r[k])).map(k => [k, r[k]])), une = (k, L, id) => { const M = new Map([...L, ...store.get(k, [])].map(x => [x[id], x])); if (L.length) store.set(k, [...M.values()].sort((a, b) => b[id] - a[id]).slice(0, 60)); };
+    const F1 = (Array.isArray(o.fills) ? o.fills : []).slice(0, 60).filter(f => f && day.test(f.d) && f.odo > 0 && f.gal > 0 && f.gal <= 28 && f.price > 0).map(f => ({d:f.d, ...num0(f, ['odo', 'gal', 'price', 'niv']), ...(f.src === 's' ? {src:'s'} : {})}));
+    const T1 = (Array.isArray(o.trips) ? o.trips : []).slice(0, 60).filter(t => t && t.at > 0 && t.km > 0 && t.L >= 0).map(t => ({...num0(t, ['at', 'km', 'L', 'idle', 's', 'idleS', 'idleL', 'fastS', 'over', 'hard', 'brake', 'ect0', 'odo']), ...(t.r ? {r:txt(t.r, 40)} : {})}));
+    if (![R, G0, E0, F1, T1].some(x => Object.keys(x).length)) throw 0;
+    une('fills', F1, 'odo'); une('trips', T1, 'at'); if (o.niv?.p >= 0 && o.niv.p <= 100 && o.niv.at > (store.get('niv', null)?.at || 0)) store.set('niv', num0(o.niv, ['p', 'at', 'odo'])); fillsUi(); tripsUi();
     store.set('esc', {...E0, ...store.get('esc', {})}); escUi();
-    store.set('rep', {...R, ...store.get('rep', {})}); store.set('log', {...G0, ...store.get('log', {})}); if (+o.odo > odo()) { store.set('odo', +o.odo); $('odo').value = +o.odo; }
+    store.set('rep', {...R, ...store.get('rep', {})}); store.set('log', {...G0, ...store.get('log', {})}); if (+o.odo > odo()) { store.set('odo', +o.odo); pOdo(); }
     $('dlg').close(); repUi(); maint(); toast('Historial agregado.');
   } catch { toast('Ese texto no es un historial copiado de esta app.'); }
 });
@@ -273,7 +292,6 @@ $('use').value = store.get('use', 's'); $('use').onchange = e => { store.set('us
 
 /* Ficha */
 $('recalls').innerHTML = KB.recalls.map(r => `<div class="item"><div class="row"><h3>${r.t}</h3><span class="tag ${r.u}">${r.n}</span></div><p>${r.d}</p></div>`).join('');
-$('specs').innerHTML = '<tbody>' + KB.specs.map(s => `<tr><td>${s[0]}</td><td>${s[1]}</td></tr>`).join('') + '</tbody>';
 $('fuses').innerHTML = KB.fuses.map(([t, L]) => `<details class="item"><summary><h3>${t}</h3></summary><table><tbody>${L.map(f => `<tr><td>${f[0]}</td><td>${f[1]}</td></tr>`).join('')}</tbody></table></details>`).join('');
 $('links').innerHTML = KB.links.map(l => `<li><a href="${l[1]}" target="_blank" rel="noopener">${l[0]}</a><br><span class="note">${l[2]}</span></li>`).join('');
 
@@ -293,9 +311,13 @@ function openTrip() {
   else { if (t) archive(t); trip = new Fuel.Trip(); if (t) saveTrip(); }
   tripsUi();
 }
-function archive(t) { if (t.km > 0.5) store.set('trips', [{at:t.at, km:t.km, L:t.L * store.get('cal', 1), idle:t.idleS}, ...store.get('trips', [])].slice(0, 30)); }
+// Viaje medido, ya corregido con la calibración y con lo necesario para volver a dar consejos.
+const medido = t => { const c = store.get('cal', 1), n = (x, d) => +(+x || 0).toFixed(d); return {at:t.at, km:n(t.km, 2), L:n(t.L * c, 3), idle:n(t.idleS, 0), s:n(t.s, 0), idleS:n(t.idleS, 0), idleL:n(t.idleL * c, 3), fastS:n(t.fastS, 0), over:n(t.over, 0), hard:t.hard, brake:t.brake, ect0:t.ect0, ...(odo() ? {odo:odo()} : {})}; };
+function archive(t) { if (t.km > 0.5) store.set('trips', [medido(t), ...store.get('trips', [])].slice(0, 60)); }
 function saveTrip() { savedAt = Date.now(); store.set('trip', {...trip.d, end:trip.d.s ? trip.d.end || Date.now() : Date.now()}); }
 function track() {
+  const fu = vals.fuel; // el sensor se mueve con la gasolina: se suaviza
+  if (fu > 0) { if (nivS == null) { const a = store.get('niv', null); if (!demoOn && a && fu - a.p > 7) subio = [a.p, fu]; nivS = fu; } else nivS += (fu - nivS) * (Math.abs(fu - nivS) > 15 ? .2 : .02); }
   const r = trip.add(Date.now(), vals); if (!r || demoOn) return;
   trip.d.end = Date.now();
   // El odómetro avanza con lo que mide la app hasta que escribas el del tablero.
@@ -303,32 +325,91 @@ function track() {
   if (Date.now() - savedAt > 10000) flush();
 }
 const acc = {km:0, L:0};
+function guardaNivel(p, at = Date.now()) { const a = store.get('niv', null); if (!a || Math.abs(a.p - p) >= 1 || a.odo !== odo()) store.set('niv', {p:Math.round(p * 10) / 10, at, odo:odo()}); }
 function flush() {
   const k = store.get('tank', {km:0, L:0}); store.set('tank', {km:k.km + acc.km, L:k.L + acc.L});
-  if (odo()) { const o = odo() + store.get('frac', 0) + acc.km; store.set('odo', Math.floor(o)); store.set('frac', o % 1); if (document.activeElement !== $('odo')) $('odo').value = odo(); }
+  if (odo()) { const o = odo() + store.get('frac', 0) + acc.km; store.set('odo', Math.floor(o)); store.set('frac', o % 1); if (document.activeElement !== $('odo')) pOdo(); }
+  if (nivS != null && link && !demoOn) guardaNivel(nivS);
   acc.km = acc.L = 0; saveTrip();
 }
-async function readOdo(l) { try { const v = await lock(() => l.read('odo')); if (v > 0 && link === l) { store.set('odo', Math.floor(v)); store.set('frac', 0); $('odo').value = odo(); maint(); } } catch {} }
+async function readOdo(l) { try { const v = await lock(() => l.read('odo')); if (v > 0 && link === l) { store.set('odo', Math.floor(v)); store.set('frac', 0); pOdo(); maint(); } } catch {} }
 
 const dueMap = () => { const log = store.get('log', {}); return Object.fromEntries(KB.maint.map(m => [m.id, due(m, log[m.id]).o <= 1])); };
 const codesNow = () => last ? [...new Set([...last.stored, ...last.pending].map(x => x.code))] : [];
 const advice = () => Fuel.advise(trip.d, {codes:codesNow(), due:dueMap(), f:cal()});
-function realEco() { const F = store.get('fills', []); if (F.length < 2) return null; const a = F.slice(0, 6), km = a[0].odo - a[a.length - 1].odo, gal = a.slice(0, -1).reduce((s, x) => s + x.gal, 0); return km > 0 && gal > 0 ? {kml:km / (gal * G), n:a.length - 1} : null; }
+const realEco = () => { const r = Fuel.bomba(store.get('fills', []).slice(0, 6)); return r && !r.raro && r.err < .3 ? r : null; };
+/* Tanque: nivel, autonomía y ritmo de uso */
+let nivS = null, subio = null, idle0 = 0, golpe = null;
+const viajes = () => store.get('trips', []), ESCALA = {100:'lleno', 87.5:'7/8', 75:'3/4', 62.5:'5/8', 50:'1/2', 37.5:'3/8', 25:'1/4', 12.5:'1/8'};
+function base() { // con qué consumo se calcula la autonomía, del más confiable al menos
+  if (demoOn) return {kml:Fuel.eco(trip.d.km, trip.d.L) || Fuel.kml(16), t:'este viaje simulado'};
+  const r = realEco(), V = viajes().slice(0, 15), km = V.reduce((s, t) => s + t.km, 0), L = V.reduce((s, t) => s + t.L, 0);
+  if (r && r.err < .15) return {kml:r.kml, t:'tu promedio en la bomba'};
+  if (km > 30 && L > 0) return {kml:km / L, t:`tus últimos ${V.length} viajes medidos`};
+  return r ? {kml:r.kml, t:'tus primeros tanqueos, todavía aproximado'} : {kml:Fuel.kml(Fuel.EPA.city), t:'la cifra oficial en ciudad, hasta medir la tuya'};
+}
+function nivel() {
+  if (link && nivS != null) return {p:nivS, vivo:true};
+  const n = store.get('niv', null); if (!n || demoOn) return null;
+  return {p:Math.max(0, n.p - Math.max(0, n.odo && odo() ? odo() - n.odo : 0) / base().kml / G / Fuel.TANK * 100), at:n.at};
+}
+function ritmo() {
+  const ms = d => new Date(d.slice(0, 10) + 'T12:00').getTime();
+  return Fuel.uso([...store.get('fills', []).map(f => ({t:ms(f.d), km:f.odo})), ...Object.values(store.get('log', {})).filter(x => x.km).map(x => ({t:ms(x.d), km:x.km})), ...reps().filter(([, r]) => r.km).map(([, r]) => ({t:ms(r.d), km:r.km})), ...escs().filter(([, r]) => r.km).map(([, r]) => ({t:ms(r.d), km:r.km})), ...viajes().filter(t => t.odo).map(t => ({t:t.at, km:t.odo}))]);
+}
+function autonomia() {
+  const n = nivel(); if (!n) return null; const b = base(), u = +store.get('umb', 25), k = p => Math.max(0, p) / 100 * Fuel.TANK * G * b.kml, r = demoOn ? null : ritmo(), km = k(n.p - u);
+  return {...n, b, u, gal:n.p / 100 * Fuel.TANK, km, total:k(n.p), r, dias:r ? km / r : null};
+}
+function rutas() {
+  const M = {}; for (const t of viajes()) if (t.r) (M[t.r] ||= []).push(t);
+  return Object.entries(M).map(([r, V]) => { const km = V.reduce((s, t) => s + t.km, 0), L = V.reduce((s, t) => s + t.L, 0); return {r, n:V.length, km:km / V.length, L:L / V.length, kml:km / L}; }).filter(x => x.L > 0).sort((a, b) => b.n - a.n);
+}
+const HAB = [[/sin moverte/, 'Menos tiempo parado con el motor encendido'], [/^Ibas/, 'No pasar de 97 km/h en tramos rápidos'], [/acelerones/, 'Acelerar y frenar más suave'], [/corto/, 'Juntar varias vueltas en una sola salida']];
+const cuando = d => d > 60 ? 'dentro de más de dos meses' : d < 1 ? 'hoy' : 'alrededor del ' + new Date(Date.now() + d * 864e5).toLocaleDateString('es-DO', {weekday:'long', day:'numeric', month:'long'});
+const pon = (id, h) => { if ($(id).dataset.h !== h) { $(id).dataset.h = h; $(id).innerHTML = h; } };
+function tanqueUi() {
+  const a = autonomia(), R = demoOn ? [] : rutas();
+  pon('tanque', !a ? '<p>Conecta el adaptador para leer el nivel del tanque, o escríbelo abajo.</p>' : `<div class="brain"><span class="tag ${a.km <= 0 ? 'a' : 'v'}">${Math.round(a.p)}% · ${f1(a.gal)} galones</span><h3>${a.km <= 0 ? `Ya bajó de ${ESCALA[a.u]} de tanque: echa gasolina` : `Te quedan unos ${od(a.km)} hasta ${ESCALA[a.u]} de tanque`}</h3>
+    ${a.r && a.km > 0 ? `<p>Andas unos ${od(a.r)} al día: te tocaría echar ${cuando(a.dias)}.</p>` : a.km > 0 && !demoOn ? '<p>Para darte una fecha necesito el odómetro en dos días separados por una semana o más.</p>' : ''}
+    <p>Hasta vaciarlo serían unos ${od(a.total)}. No llegues ahí: la gasolina también enfría la bomba.</p>${a.km > 0 ? R.slice(0, 3).map(r => `<p>${esc(r.r)}: te alcanza para ${Math.floor(a.gal * (a.p - a.u) / a.p * G * r.kml / r.km)} viajes.</p>`).join('') : ''}
+    <p class="note">${a.vivo ? 'Nivel leído del sensor.' : `Último nivel conocido, ${dia(ahora(new Date(a.at)).slice(0, 10))}, menos lo recorrido.`} Calculado con ${a.b.t}: ${f1(ev(a.b.kml))} ${eu()}.</p></div>`);
+  const V = [...(trip.d.km > 1 ? [demoOn ? trip.d : medido(trip.d)] : []), ...(demoOn ? [] : viajes().filter(t => t.s))].slice(0, 10), km = V.reduce((s, t) => s + t.km, 0), L = V.reduce((s, t) => s + t.L, 0), e = Fuel.evitable(V), kml = km / L, tq = Fuel.TANK * G, H = V.flatMap(t => Fuel.habitos(t)), Q = HAB.map(([q, t]) => [t, H.filter(h => q.test(h.t)).reduce((s, h) => s + h.n, 0) / L]).filter(x => x[1] >= .01).sort((a, b) => b[1] - a[1]);
+  pon('sigue', !(L > 0) ? '' : e < .03 ? `<div class="brain"><span class="tag v">Vas bien</span><h3>${f1(ev(kml))} ${eu()}: tu forma de manejar casi no desperdicia gasolina</h3></div>`
+    : `<div class="brain"><span class="tag a">Si sigues así</span><h3>${f1(ev(kml))} ${eu()}: un tanque te rinde unos ${od(tq * kml)}</h3><ul>${Q.map(([t, x]) => `<li>${ut(t)}: hasta ${rd(cost(tq * x))} por tanque</li>`).join('')}</ul><p>Si corriges eso llegarías hasta ${f1(ev(kml / (1 - e)))} ${eu()} y ${od(tq * kml / (1 - e))}. Ahorro máximo: ${rd(cost(tq * e))} por tanque.</p><p class="note">Según ${V.length === 1 ? 'este viaje' : `tus últimos ${V.length} viajes`}. En tapones, parte del tiempo parado no se puede evitar.</p></div>`);
+  const h = subio && !demoOn ? `El nivel subió de ${Math.round(subio[0])}% a ${Math.round(subio[1])}%: echaste unos ${f1((subio[1] - subio[0]) / 100 * Fuel.TANK)} galones. Anota abajo la cifra del recibo.` : ''; $('f-hint').hidden = !h; $('f-hint').textContent = h;
+  const o = $('f-niv').querySelector('[value=s]'), sv = link && !demoOn && nivS != null; if (sv && !o) { $('f-niv').options[0].insertAdjacentHTML('afterend', '<option value="s"></option>'); $('f-niv').value = 's'; } else if (!sv && o) o.remove();
+  if (sv) $('f-niv').querySelector('[value=s]').textContent = `Sensor: ${Math.round(nivS)}%`;
+}
+// Aviso corto mientras se maneja, solo con lo que pasa ahora.
+function coach() {
+  const v = vals.speed, r = Fuel.rate(vals), now = Date.now(); let t = '';
+  if (!link || v == null || !(vals.rpm > 400)) idle0 = 0; else {
+    if (v >= 1) idle0 = 0; else idle0 ||= now;
+    const g = trip.d.hard + '|' + trip.d.brake; if (!golpe) golpe = {g, at:0}; else if (golpe.g !== g) golpe = {g, at:now, t:+g.split('|')[0] > +golpe.g.split('|')[0] ? 'Acelerón. Pisa más suave: así gastas menos.' : 'Frenazo. Suelta antes el acelerador y deja que ruede.'};
+    if (idle0 && now - idle0 > 12e4) { const m = (now - idle0) / 6e4; t = `Llevas ${Math.floor(m)} min parado${r ? `: ${rd(cost(r * cal() * m / 60))} de gasolina` : ''}. Si vas a esperar estacionado, apaga el motor.`; }
+    else if (now - golpe.at < 8000) t = golpe.t;
+    else if (v > 101) t = ut(`Vas a ${Math.round(v)} km/h. A 97 km/h gastarías cerca de ${Math.round(Math.min(40, (v - 97) / 8 * 7))}% menos.`);
+    else if (r === 0 && v > 10) t = 'Bien: ruedas sin gastar gasolina.';
+  }
+  $('coach').hidden = !t; if ($('coach').textContent !== t) $('coach').textContent = t;
+}
 function eco() {
   const r0 = Fuel.rate(vals), r = r0 == null ? null : r0 * cal(), v = vals.speed, d = trip.d, t = Fuel.eco(d.km, d.L * cal()), real = demoOn ? null : realEco();
   const now = !link || r == null || v == null ? ['–', eu()] : r === 0 && v > 10 ? ['0', 'sin inyectar'] : v < 5 ? [f1(r / G, 2), 'gal/h parado'] : [f1(Math.min(ev(v / r), 199), 0), eu()];
   const cell = (n, a, b) => `<div><span>${n}</span><div class="num">${a}</div><small>${b}</small></div>`;
-  $('eco').innerHTML = cell('Ahora', ...now) + cell('Este viaje', t ? f1(ev(t)) : '–', eu()) + cell('En la bomba', real ? f1(ev(real.kml)) : '–', real ? `${eu()}, ${real.n} ${real.n > 1 ? 'tanques' : 'tanque'}` : 'faltan tanqueos');
+  $('eco').innerHTML = cell('Ahora', ...now) + cell('Este viaje', t ? f1(ev(t)) : '–', eu()) + cell('En la bomba', real ? f1(ev(real.kml)) : '–', real ? `${eu()}${real.err >= .05 ? ` ±${Math.round(real.err * 100)}%` : ''}, ${real.n} ${real.n > 1 ? 'tanqueos' : 'tanqueo'}` : 'faltan tanqueos');
   const best = t || real?.kml, lo = ev(4.5), hi = ev(12), px = k => Math.min(100, Math.max(0, (ev(k) - lo) / (hi - lo) * 100)), E = Fuel.EPA, c = Fuel.kml(E.city), h = Fuel.kml(E.hwy);
   $('ecobar').innerHTML = `<div class="bar" role="img" aria-label="Referencia oficial: ${f1(ev(c), 0)} en ciudad a ${f1(ev(h), 0)} en carretera ${eu()}"><i style="left:${px(c)}%;width:${px(h) - px(c)}%"></i>${best ? `<b style="left:${px(best)}%"></b>` : ''}</div><p>Oficial EPA para tu modelo: ${f1(ev(c), 0)} ${eu()} en ciudad y ${f1(ev(h), 0)} en carretera.${best ? ' La marca es tu ' + (t ? 'viaje' : 'promedio en la bomba') + '.' : ''}</p>`;
-  $('econote').textContent = d.km > 0.3 ? `${dist(d.km)} en ${Math.round(d.s / 60)} min · ${f1(d.L * cal() / G, 2)} galones · ${rd(cost(d.L * cal()))}${t ? ` · ${f1(100 / t)} L/100 km` : ''}${Math.abs(cal() - 1) > .001 ? ' · corregido con tus tanqueos' : ' · estimado, sin calibrar'}` : 'Conecta el adaptador y maneja: el viaje se mide solo. No mires el teléfono mientras conduces.';
+  $('econote').textContent = d.km > 0.3 ? `${dist(d.km)} en ${Math.round(d.s / 60)} min · ${f1(d.L * cal() / G, 2)} galones · ${rd(cost(d.L * cal()))}${t && !imperial ? ` · ${f1(100 / t)} L/100 km` : ''}${Math.abs(cal() - 1) > .001 ? ' · corregido con tus tanqueos' : ' · estimado, sin calibrar'}` : 'Conecta el adaptador y maneja: el viaje se mide solo. No mires el teléfono mientras conduces.';
   if (link && l0(link) === false) $('econote').textContent = 'Tu vehículo no entrega el flujo de aire, así que no puedo medir el consumo en vivo. Usa los tanqueos.';
-  const A = advice(), hb = A.map(a => `<div class="item"><div class="row"><h3>${esc(a.t)}</h3>${a.n > 0.02 && a.n < 500 ? `<span class="tag a">aprox. ${rd(cost(a.n))}</span>` : ''}</div><p>${esc(a.d)}</p><p class="note">${esc(a.src)}</p></div>`).join('') || `<p>${d.km > 1 ? 'Nada que corregir en este viaje.' : 'Los consejos aparecen cuando la app mide al menos un viaje.'}</p>`;
+  tanqueUi(); coach();
+  const A = advice(), hb = A.map(a => `<div class="item"><div class="row"><h3>${esc(ut(a.t))}</h3>${a.n > 0.02 && a.n < 500 ? `<span class="tag a">aprox. ${rd(cost(a.n))}</span>` : ''}</div><p>${esc(ut(a.d))}</p><p class="note">${esc(ut(a.src))}</p></div>`).join('') || `<p>${d.km > 1 ? 'Nada que corregir en este viaje.' : 'Los consejos aparecen cuando la app mide al menos un viaje.'}</p>`;
   if ($('advice').innerHTML !== hb) $('advice').innerHTML = hb;
 }
 const l0 = l => l.has('maf') || l.has('frate');
 function gasUi() {
-  const g = gas(); $('gas').value = g.kind; if (document.activeElement !== $('price')) $('price').value = g.price; $('f-odo').placeholder = odo() || '';
+  const g = gas(); $('gas').value = g.kind; if (document.activeElement !== $('price')) $('price').value = g.price; $('f-odo').placeholder = odo() ? disp(odo()) : '';
   const [y, m, d] = g.at.split('-').map(Number), old = Date.now() - new Date(y, m - 1, d) > 7 * 864e5;
   $('gasnote').innerHTML = (g.kind === 'regular' ? 'La regular queda por debajo del octanaje que pide el manual. Usa premium. ' : '') + `Precio del ${new Date(y, m - 1, d).toLocaleDateString('es-DO', {day:'numeric', month:'long', year:'numeric'})}${old ? ', ya puede haber cambiado' : ''}. Cambia cada sábado: <a href="https://combustibles.do/" target="_blank" rel="noopener">ver el vigente</a>.`;
 }
@@ -336,28 +417,38 @@ $('gas').onchange = e => { store.set('gas', {...gas(), kind:e.target.value, pric
 $('price').onchange = e => { const p = +e.target.value; if (p > 0) store.set('gas', {...gas(), price:p, at:today()}); gasUi(); paint(); };
 $('fill').onclick = () => {
   if (demoOn) return toast('Sal de la demostración para guardar un tanqueo real.');
-  const g = +$('f-gal').value, o = +$('f-odo').value, F = store.get('fills', []);
+  const g = +$('f-gal').value, o = kmIn(+$('f-odo').value), F = store.get('fills', []);
+  const nv = $('f-niv').value, s = nv === 's' && nivS != null, p = s ? Math.round(nivS * 10) / 10 : +nv;
+  if (!(p > 0)) return toast('Elige en qué nivel quedó la aguja.');
   if (!(g > 0 && g <= 28) || !(o > 0)) return toast('Escribe los galones (hasta 28) y el odómetro.');
   if (F[0] && o <= F[0].odo) return toast('El odómetro debe ser mayor que el del tanqueo anterior.');
-  flush(); const f = F[0] && Fuel.calibrate(o - F[0].odo, g * G, store.get('tank', {km:0, L:0}));
-  store.set('fills', [{d:today(), odo:o, gal:g, price:gas().price}, ...F].slice(0, 40)); store.set('tank', {km:0, L:0}); store.set('odo', o); store.set('frac', 0); $('odo').value = o;
-  if (f) store.set('cal', f); $('f-gal').value = $('f-odo').value = '';
+  flush(); const nf = {d:today(), odo:o, gal:g, price:gas().price, niv:p, ...(s ? {src:'s'} : {})}, x = F[0] && Fuel.bomba([nf, F[0]]), f = x && !x.raro && x.err < .1 && Fuel.calibrate(o - F[0].odo, x.gal * G, store.get('tank', {km:0, L:0}));
+  store.set('fills', [nf, ...F].slice(0, 40)); subio = null; store.set('tank', {km:0, L:0}); store.set('odo', o); store.set('frac', 0); pOdo();
+  store.set('niv', {p, at:Date.now(), odo:o}); if (f) store.set('cal', f); if (!s) $('f-niv').value = ''; $('f-gal').value = $('f-odo').value = '';
   toast(f ? 'Guardado. La medición quedó corregida con este tanque.' : 'Tanqueo guardado.'); fillsUi(); maint(); gasUi(); paint();
 };
 function fillsUi() {
   const F = store.get('fills', []);
-  $('fills').innerHTML = F.length ? `<table><tbody>${F.slice(0, 8).map((x, i) => { const p = F[i + 1]; return `<tr><td>${esc(x.d)}<br>${x.odo.toLocaleString('es-DO')} km</td><td>${f1(x.gal, 2)} gal · ${rd(x.gal * x.price)}${p ? `<br><b>${f1(ev((x.odo - p.odo) / (x.gal * G)))} ${eu()}</b>` : ''}</td></tr>`; }).join('')}</tbody></table><button class="small" id="unfill">Quitar el último</button>` : '';
+  $('fills').innerHTML = F.length ? `<table><tbody>${F.slice(0, 8).map((x, i) => { const p = F[i + 1], c = p && Fuel.bomba([x, p]); return `<tr><td>${esc(x.d)}<br>${od(x.odo)}</td><td>${f1(x.gal, 2)} gal · ${rd(x.gal * x.price)}<br>Quedó en ${ESCALA[x.niv ?? 100] || Math.round(x.niv) + '%'}${!c ? '' : c.raro ? '<br>Algo no cuadra: revisa el odómetro, el nivel o si faltó anotar un tanqueo.' : c.err > .3 ? '<br>Muy poca gasolina gastada para calcular este tramo solo.' : `<br><b>${f1(ev(c.kml))} ${eu()}</b>${c.err >= .05 ? ` ±${Math.round(c.err * 100)}%` : ''}`}</td></tr>`; }).join('')}</tbody></table><button class="small" id="unfill">Quitar el último</button>` : '';
   if (F.length) $('unfill').onclick = () => { store.set('fills', store.get('fills', []).slice(1)); fillsUi(); paint(); };
 }
+$('umb').onchange = e => { store.set('umb', +e.target.value); paint(); };
+$('t-niv').onchange = e => { const p = +e.target.value; if (p) { store.set('niv', {p, at:Date.now(), odo:odo()}); if (link) toast('Conectado, manda el sensor. Lo usaré al desconectar.'); } e.target.value = ''; paint(); };
 $('newtrip').onclick = () => { if (demoOn) return toast('En la demostración no se guardan viajes.'); flush(); archive(trip.d); trip = new Fuel.Trip(); saveTrip(); tripsUi(); paint(); };
 function tripsUi() {
-  const T = store.get('trips', []);
-  $('trips').innerHTML = T.length ? `<table><tbody>${T.slice(0, 10).map(t => `<tr><td>${new Date(t.at).toLocaleDateString('es-DO', {day:'numeric', month:'short'})}<br>${dist(t.km)}</td><td>${t.L > 0 ? f1(ev(t.km / t.L)) : '–'} ${eu()} · ${rd(cost(t.L))}<br>${Math.round(t.idle / 60)} min parado</td></tr>`).join('')}</tbody></table>` : '<p class="note">Cada viaje se cierra solo tras 30 minutos sin conexión.</p>';
+  const T = viajes(), R = rutas(), open = new Set([...document.querySelectorAll('#trips details[open]')].map(x => x.dataset.t));
+  $('rutas').innerHTML = R.length ? '<h2>Tus rutas</h2><table><tbody>' + R.map(r => `<tr><td>${esc(r.r)}<br>${r.n} ${r.n > 1 ? 'viajes' : 'viaje'} de ${dist(r.km)}</td><td><b>${f1(ev(r.kml))} ${eu()}</b><br>${rd(cost(r.L))} por viaje</td></tr>`).join('') + '</tbody></table>' : '';
+  $('trips').innerHTML = T.length ? T.slice(0, 15).map(t => {
+    const k = t.L > 0 ? t.km / t.L : 0, m = R.find(r => r.r === t.r), H = t.s ? Fuel.habitos(t) : [], x = m && m.n > 1 && k ? (k / m.kml - 1) * 100 : null, C = R.filter(r => r.r !== t.r).sort((a, b) => Math.abs(a.km - t.km) - Math.abs(b.km - t.km)).slice(0, 3);
+    return `<details class="item" data-t="${t.at}"${open.has(t.at + '') ? ' open' : ''}><summary><div class="sg"><div class="row"><h3>${t.r ? esc(t.r) : dist(t.km)}</h3><span class="tag">${k ? f1(ev(k)) : '–'} ${eu()}</span></div><p>${new Date(t.at).toLocaleDateString('es-DO', {weekday:'short', day:'numeric', month:'short'})}${t.r ? ' · ' + dist(t.km) : ''} · ${rd(cost(t.L))}</p></div></summary>
+      ${x != null && Math.abs(x) >= 3 ? `<p>${Math.abs(Math.round(x))}% ${x > 0 ? 'mejor' : 'peor'} que tu promedio en esta ruta.</p>` : ''}${t.s ? `<p>${Math.round(t.s / 60)} min, ${Math.round(t.idle / 60)} parado, ${t.hard} acelerones y ${t.brake} frenazos.</p>` : `<p>${Math.round(t.idle / 60)} min parado.</p>`}
+      ${H.length ? `<b>La próxima vez en este trayecto</b><ul>${H.map(a => `<li>${esc(ut(a.t))}: hasta ${rd(cost(a.n))}. ${esc(ut(a.d))}</li>`).join('')}</ul>` : t.s ? '<p>Buen manejo: nada que corregir.</p>' : ''}
+      <label for="n-${t.at}">Nombre de la ruta</label><div class="row"><input id="n-${t.at}" maxlength="40" value="${esc(t.r || '')}" style="flex:1"><button class="small" data-nom="${t.at}">Guardar</button></div>${C.length ? `<div class="actions" style="margin-top:8px">${C.map(r => `<button class="small" data-nom="${t.at}" data-r="${esc(r.r)}">${esc(r.r)}</button>`).join('')}</div>` : ''}</details>`; }).join('') : '<p class="note">Todavía no hay viajes. Conecta el adaptador y maneja: cada viaje se cierra solo tras 30 minutos sin conexión.</p>';
 }
-$('ecotips').innerHTML = KB.eco.map(e => `<div class="item"><h3>${e[0]}</h3><p>${e[1]}</p><p class="note">${e[2]}</p></div>`).join('');
+$('trips').onclick = e => { const {nom, r} = e.target.dataset; if (!nom) return; const v = (r ?? $('n-' + nom).value).trim().slice(0, 40); store.set('trips', viajes().map(t => { if (t.at + '' !== nom) return t; const {r:_, ...q} = t; return v ? {...q, r:v} : q; })); tripsUi(); paint(); };
 $('parts').onclick = async () => {
   const log = store.get('log', {}), L = KB.maint.map(m => ({m, s:due(m, log[m.id])})).filter(x => x.s.o < 2).sort((a, b) => a.s.o - b.s.o);
-  const t = [`Chevrolet Tahoe 2016 4x4 5.3L L83${odo() ? `, ${odo().toLocaleString('es-DO')} km` : ''}`, ...L.map(({m, s}) => `- ${m.t}: ${s.t}. ${m.d}`)].join('\n');
+  const t = [`Chevrolet Tahoe 2016 4x4 5.3L L83${odo() ? `, ${od(odo())}` : ''}`, ...L.map(({m, s}) => `- ${m.t}: ${s.t}. ${ut(m.d)}`)].join('\n');
   copyText(t, 'Lista copiada.');
 };
 
@@ -378,14 +469,16 @@ Rangos de referencia (mínimo y máximo, motor caliente; O = orientativo):
 ${Experto.ORDEN.map(k => { const s = Experto.S[k]; return `${SIG[k].name}: ${Object.entries(s.r).filter(([e, r]) => r && (e === 'idle' || e === 'hi')).map(([e, r]) => `${Experto.EST[e]} ${r[0]} a ${r[1]} ${SIG[k].u}`).join('; ')} (${s.src})`; }).join('\n')}`;
 function context() {
   const log = store.get('log', {}), F = store.get('fills', []), A = advice(), real = demoOn ? null : realEco(), c = L => L.map(x => x.code).join(', ') || 'ninguno';
-  return [demoOn ? 'DATOS SIMULADOS DE DEMOSTRACIÓN' : '', 'Fecha: ' + today(), odo() ? `Odómetro: ${odo()} km` : 'Odómetro: no registrado', 'Uso: ' + (store.get('use', 's') === 's' ? 'severo' : 'normal'), 'Gasolina: ' + gas().kind + `, RD$${gas().price} por galón`,
+  return [demoOn ? 'DATOS SIMULADOS DE DEMOSTRACIÓN' : '', 'Fecha: ' + today(), 'Unidades que usa ahora: ' + (imperial ? 'millas, mph, °F, psi y mpg. Responde en ellas.' : 'km, km/h, °C, kPa y km por galón. Responde en ellas.'), odo() ? `Odómetro: ${od(odo())}` : 'Odómetro: no registrado', 'Uso: ' + (store.get('use', 's') === 's' ? 'severo' : 'normal'), 'Gasolina: ' + gas().kind + `, RD$${gas().price} por galón`,
     last ? `Escaneo (${last.demo ? 'simulado, ' : ''}${last.at}): guardados ${c(last.stored)}; pendientes ${c(last.pending)}; permanentes ${c(last.permanent)}; Check Engine ${last.ready ? last.ready.mil ? 'encendida' : 'apagada' : 'sin dato'}` : 'Escaneo: no se ha hecho',
-    escs().length ? 'Historial de escaneos, del más nuevo al más viejo:\n' + escs().slice(0, 6).map(([, r]) => `${r.d}: ${r.c ? 'códigos ' + (todos(r.c).join(', ') || 'ninguno') : 'solo valores'}; ${Object.entries(r.v || {}).map(([k, x]) => `${SIG[k].name} ${x}`).join(', ')}`).join('\n') : '',
+    escs().length ? 'Historial de escaneos, del más nuevo al más viejo:\n' + escs().slice(0, 6).map(([, r]) => `${r.d}: ${r.c ? 'códigos ' + (todos(r.c).join(', ') || 'ninguno') : 'solo valores'}; ${Object.entries(r.v || {}).map(([k, x]) => `${SIG[k].name} ${num(x, k)}`).join(', ')}`).join('\n') : '',
     !link && lect ? `Lectura pegada (${lect.at}):\n${lect.txt}` : '', (link || lect) ? 'Análisis de la app: ' + (Experto.hallazgos(V0()).map(h => `${h.t}. ${h.d}`).join(' ') || 'nada fuera de rango') : '',
-    link ? 'En vivo: ' + Object.keys(SIG).filter(k => vals[k] != null).map(k => `${SIG[k].name} ${(+vals[k]).toFixed(SIG[k].d ?? 0)} ${SIG[k].u}`).join('; ') : 'En vivo: sin conexión',
-    trip.d.km > .5 ? `Viaje: ${f1(trip.d.km)} km, ${f1(trip.d.L * cal() / G, 2)} galones, ${Math.round(trip.d.idleS / 60)} min parado, ${trip.d.hard} acelerones, ${trip.d.brake} frenazos. Consejos de la app: ${A.map(a => a.t).join('; ') || 'ninguno'}` : '',
-    real ? `Consumo real en la bomba: ${f1(real.kml * G)} km/galón en ${real.n} tanques` : F.length ? '' : 'Consumo real: sin tanqueos registrados',
-    'Servicios: ' + KB.maint.map(m => `${m.t}: ${due(m, log[m.id]).t}${log[m.id] ? ` (último ${log[m.id].d}, ${log[m.id].km ? log[m.id].km + ' km' : 'km sin anotar'})` : ' (sin registro)'}`).join('; '),
+    link ? 'En vivo: ' + Object.keys(SIG).filter(k => vals[k] != null).map(k => `${SIG[k].name} ${show(k).join(' ')}`).join('; ') : 'En vivo: sin conexión',
+    (a => a ? `Tanque: ${Math.round(a.p)}%, ${f1(a.gal)} galones; ${od(a.km)} hasta su nivel de tanqueo (${ESCALA[a.u]}), ${od(a.total)} hasta vaciar${a.r ? `; recorre ${od(a.r)} al día` : ''}. Nunca deja vaciar el tanque.` : '')(autonomia()),
+    rutas().length ? 'Rutas: ' + rutas().map(r => `${r.r}: ${r.n} viajes de ${dist(r.km)}, ${f1(ev(r.kml))} ${eu()}`).join('; ') : '',
+    trip.d.km > .5 ? `Viaje: ${dist(trip.d.km)}, ${f1(trip.d.L * cal() / G, 2)} galones, ${Math.round(trip.d.idleS / 60)} min parado, ${trip.d.hard} acelerones, ${trip.d.brake} frenazos. Consejos de la app: ${A.map(a => a.t).join('; ') || 'ninguno'}` : '',
+    real ? `Consumo real en la bomba: ${f1(ev(real.kml))} ${eu()} en ${real.n} tanques` : F.length ? '' : 'Consumo real: sin tanqueos registrados',
+    'Servicios: ' + KB.maint.map(m => `${m.t}: ${due(m, log[m.id]).t}${log[m.id] ? ` (último ${log[m.id].d}, ${log[m.id].km ? od(log[m.id].km) : 'odómetro sin anotar'})` : ' (sin registro)'}`).join('; '),
     reps().length ? 'Reparaciones hechas: ' + reps().map(([, r]) => `${r.d} ${r.t}${r.note ? ` (${r.note})` : ''}${r.until ? `, garantía hasta ${r.until}` : ''}`).join('; ') : ''].filter(Boolean).join('\n');
 }
 const IDEAS = ['¿Qué debo reparar primero?', '¿Por qué gasto tanta gasolina?', '¿Qué piezas compro según mi odómetro?'];
@@ -440,14 +533,14 @@ $('ask').onclick = () => { location.hash = '#claude'; $('ai-q').value = 'Explíc
 let seen = {}, lect = store.get('lect', null), mixD = {}, xBuilt = '';
 const V0 = () => link ? vals : lect?.vals || {};
 function vistos() { for (const k in Experto.S) { const x = vals[k]; if (x != null) { const s = seen[k] ||= [x, x]; if (x < s[0]) s[0] = x; if (x > s[1]) s[1] = x; } } }
-const num = (x, k) => { const [n, u] = conv(x, SIG[k].u); return n.toFixed(k === 'lam' ? 2 : SIG[k].d ?? 0) + (u ? ' ' + u : ''); };
+const num = (x, k) => { const [n, u] = conv(x, SIG[k].u); return dec(n, u, k === 'lam' ? 2 : SIG[k].d ?? 0) + (u ? ' ' + u : ''); };
 const piezaBtn = id => { const p = Taller.P.find(x => x.id === id); return p ? `<button class="small" data-pieza="${id}">Ver: ${p.t}</button>` : ''; };
 const pageBtn = n => n >= 0 && n < Taller.total() ? `<button class="small pg" data-pg="${n}">Manual, pág. ${n}</button>` : `pág. ${n}`;
 const lamina = n => `<button class="lam" data-pg="${n}" aria-label="Ampliar la página ${n} del manual"><img data-hoja="${n}" alt="Página ${n} del manual del propietario" width="943" height="624"></button>`;
 function filas() { // se arma una vez; luego solo cambian los números, para no cerrar lo que tengas abierto
   $('x-rows').innerHTML = Experto.GRUPOS.map(g => `<h2>${g}</h2>` + Experto.ORDEN.filter(k => Experto.S[k].g === g).map(k => { const s = Experto.S[k], R = Object.entries(s.r).filter(([, r]) => r), same = R.length > 2 && R.every(([, r]) => r + '' === R[0][1] + '');
     return `<details class="item sig" data-k="${k}"><summary><div class="sg"><div class="row"><h3>${SIG[k].name}</h3><span class="tag"></span></div><div class="row"><span class="num"></span><span class="rng"></span></div><div class="gauge" aria-hidden="true"><i></i><b hidden></b></div></div></summary>
-    <p class="msg"></p><ul class="lims">${(same ? [['', R[0][1]]] : R).map(([e, r]) => `<li>${e ? Experto.EST[e][0].toUpperCase() + Experto.EST[e].slice(1) + ': ' : 'Normal: '}mínimo ${num(r[0], k)}, máximo ${num(r[1], k)}</li>`).join('')}${s.peligro ? `<li>Peligro: ${[s.peligro[0] != null && num(s.peligro[0], k) + ' o menos', s.peligro[1] != null && num(s.peligro[1], k) + ' o más'].filter(Boolean).join('; ')}</li>` : ''}<li class="visto"></li></ul>${s.nota && !(imperial && /°C|kPa/.test(s.nota)) ? `<p>${s.nota}</p>` : ''}
+    <p class="msg"></p><ul class="lims">${(same ? [['', R[0][1]]] : R).map(([e, r]) => `<li>${e ? Experto.EST[e][0].toUpperCase() + Experto.EST[e].slice(1) + ': ' : 'Normal: '}mínimo ${num(r[0], k)}, máximo ${num(r[1], k)}</li>`).join('')}${s.peligro ? `<li>Peligro: ${[s.peligro[0] != null && num(s.peligro[0], k) + ' o menos', s.peligro[1] != null && num(s.peligro[1], k) + ' o más'].filter(Boolean).join('; ')}</li>` : ''}<li class="visto"></li></ul>${s.nota ? `<p>${ut(s.nota)}</p>` : ''}
     ${['low', 'high'].map(d => s[d][1].length ? `<p><b>Si está ${d === 'low' ? 'bajo' : 'alto'}</b></p><ul>${li(s[d][1])}</ul>` : '').join('')}<div class="actions">${s.part ? piezaBtn(s.part) : ''}${s.page ? pageBtn(s.page) : ''}</div><p class="note">Fuente del rango: ${Experto.SRC[s.src]}.</p></details>`; }).join('')).join('');
   xBuilt = String(imperial);
 }
@@ -464,14 +557,14 @@ function experto() {
   const has = e !== 'no', top = H[0];
   $('x-state').textContent = has ? `Motor: ${Experto.EST[e]}` : 'Sin conexión';
   $('x-top').textContent = !has ? 'Conecta el adaptador o pega una lectura' : top ? top.t : e === 'cold' ? 'Todavía calentando' : 'Todo lo medido está en rango';
-  $('x-sub').textContent = !has ? 'Mientras tanto, abajo tienes el mínimo y el máximo de cada valor.' : [top?.d, `${n.v} dentro, ${n.a + n.r} fuera, ${n.n} sin juzgar.`, e === 'cold' ? 'Los rangos de mezcla y ralentí se juzgan desde 80 °C.' : ''].filter(Boolean).join(' ');
-  const act = (top?.haz || []).join('|') + top?.part; if ($('x-do').dataset.s !== act) { $('x-do').dataset.s = act; $('x-do').innerHTML = li(top?.haz || []); $('x-act').innerHTML = top?.part ? piezaBtn(top.part).replace('small', 'ghost') : ''; }
+  $('x-sub').textContent = !has ? 'Mientras tanto, abajo tienes el mínimo y el máximo de cada valor.' : [top?.d, `${n.v} dentro, ${n.a + n.r} fuera, ${n.n} sin juzgar.`, e === 'cold' ? ut('Los rangos de mezcla y ralentí se juzgan desde 80 °C.') : ''].filter(Boolean).join(' ');
+  const act = (top?.haz || []).join('|') + top?.part + imperial; if ($('x-do').dataset.s !== act) { $('x-do').dataset.s = act; $('x-do').innerHTML = li(top?.haz || []); $('x-act').innerHTML = top?.part ? piezaBtn(top.part).replace('small', 'ghost') : ''; }
   const more = H.slice(1).map(h => `<div class="brain"><span class="tag ${h.c}">${h.c === 'r' ? 'Peligro' : 'Fuera de rango'}</span><h3>${esc(h.t)}</h3>${h.d ? `<p>${esc(h.d)}</p>` : ''}${h.part ? piezaBtn(h.part) : ''}</div>`).join(''); if ($('x-more').dataset.s !== more) { $('x-more').dataset.s = more; $('x-more').innerHTML = more; }
   $('x-src').textContent = link ? (demoOn ? 'Datos simulados.' : 'En vivo.') : lect ? `Lectura pegada: ${lect.at || 'sin fecha'}. No es en vivo.` : ''; $('x-clear').hidden = !lect;
 }
 async function medir(which, btn) {
   if (!link) return toast('Conecta el adaptador primero.'); const l = link, S1 = ['ltft1', 'stft1', 'ltft2', 'stft2'], sum = [0, 0, 0, 0], txt = btn.textContent; let n = 0;
-  const bad = () => vals.ect == null || vals.ect < 80 ? 'El motor debe pasar de 80 °C.' : vals.speed > 0 ? 'Hazlo estacionado.' : which === 'lo' ? vals.rpm > 1000 || vals.rpm < 400 ? 'Deja el motor en ralentí.' : '' : vals.rpm < 2200 || vals.rpm > 2900 ? 'Sostén cerca de 2,500 rpm.' : '';
+  const bad = () => vals.ect == null || vals.ect < 80 ? ut('El motor debe pasar de 80 °C.') : vals.speed > 0 ? 'Hazlo estacionado.' : which === 'lo' ? vals.rpm > 1000 || vals.rpm < 400 ? 'Deja el motor en ralentí.' : '' : vals.rpm < 2200 || vals.rpm > 2900 ? 'Sostén cerca de 2,500 rpm.' : '';
   let m = bad(); if (m) return toast(m);
   $('x-lo').disabled = $('x-hi').disabled = true;
   try {
@@ -487,23 +580,23 @@ function mixUi() {
 $('x-lo').onclick = e => medir('lo', e.target); $('x-hi').onclick = e => medir('hi', e.target);
 $('x-paste').onclick = () => { const r = Experto.leer($('x-txt').value, SIG); if (!r) return toast('No reconozco esa lectura. Cópiala con el botón de Tablero.'); lect = r; store.raw('lect', r);
   const f = r.at.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})(?:,?\s+(\d{1,2}):(\d\d)(?::\d\d)?\s*([ap])?)?/i), p2 = x => String(x).padStart(2, '0'), h = f && (+(f[4] || 0) % (f[6] ? 12 : 24)) + (/p/i.test(f[6] || '') ? 12 : 0), d = f ? `${f[3]}-${p2(f[2])}-${p2(f[1])}T${p2(h)}:${f[5] || '00'}` : ahora(new Date());
-  if (!/SIMULAD/i.test(r.txt)) guardaEsc('l-' + d.replace(/\D/g, ''), {d, c:r.c, v:Object.fromEntries(Object.entries(r.vals).filter(([k]) => Experto.S[k] || k === 'speed')), n:'Lectura pegada'}); $('x-txt').value = ''; experto(); scrollTo(0, 0); if (link) toast('Guardada. Se mostrará al desconectar.'); };
+  if (!/SIMULAD/i.test(r.txt)) guardaEsc('l-' + d.replace(/\D/g, ''), {d, c:r.c, v:Object.fromEntries(Object.entries(r.vals).filter(([k]) => Experto.S[k] || k === 'speed')), n:'Lectura pegada'}); if (r.vals.fuel > 0 && !/SIMULAD/i.test(r.txt)) { const t = new Date(d).getTime(); if (t > (store.get('niv', null)?.at || 0)) guardaNivel(r.vals.fuel, t); } $('x-txt').value = ''; experto(); scrollTo(0, 0); if (link) toast('Guardada. Se mostrará al desconectar.'); };
 $('x-clear').onclick = () => { lect = null; store.raw('lect', null); experto(); };
 
 /* Manual */
 const PDF = KB.links.find(l => /Manual del propietario/.test(l[0]))[1];
 function pieza(p) {
-  return `<article class="item"><h3>${p.t}</h3>${p.f ? Taller.fig(...p.f) : ''}<p>${p.w}</p>${p.h.length ? `<ol>${li(p.h)}</ol>` : ''}${p.f2 ? Taller.fig(...p.f2) : ''}${Taller.hay() ? p.p.filter(Taller.tieneFig).slice(0, 3).map(lamina).join('') : ''}<div class="actions">${p.p.map(pageBtn).join('')}</div>${p.g ? '<p class="note">El manual del propietario no explica esta pieza. Es conocimiento general de este motor: confírmalo con el manual de taller.</p>' : ''}</article>`;
+  return `<article class="item"><h3>${p.t}</h3>${p.f ? Taller.fig(...p.f) : ''}<p>${ut(p.w)}</p>${p.h.length ? `<ol>${li(p.h)}</ol>` : ''}${p.f2 ? Taller.fig(...p.f2) : ''}${Taller.hay() ? p.p.filter(Taller.tieneFig).slice(0, 3).map(lamina).join('') : ''}<div class="actions">${p.p.map(pageBtn).join('')}</div>${p.g ? '<p class="note">El manual del propietario no explica esta pieza. Es conocimiento general de este motor: confírmalo con el manual de taller.</p>' : ''}</article>`;
 }
-let mq = 0;
+let mq = 0, mRe = () => {}; // mRe repinta el último resultado al cambiar de unidades
 async function buscar(q) {
-  const mine = ++mq; $('m-out').innerHTML = '<p class="note">Buscando…</p>'; await Taller.cargar(); if (mine !== mq) return;
+  const mine = ++mq; mRe = () => buscar(q); $('m-out').innerHTML = '<p class="note">Buscando…</p>'; await Taller.cargar(); if (mine !== mq) return;
   const P = Taller.piezas(q), L = Taller.buscar(q, 6);
   $('m-out').innerHTML = P.map(pieza).join('') + (L.length ? `<h2>En el manual</h2>` + L.map(x => `<div class="item"><p>${esc(Taller.trozo(x.t, q))}…</p>${pageBtn(x.n)}</div>`).join('') : '')
     + (P.length || L.length ? '' : '<p>No lo encontré. Prueba con el nombre de la pieza.</p>') + `<div class="actions"><button data-askm>Preguntarle a Claude</button></div>` + (Taller.hay() ? '' : `<p class="note">Aquí ves la guía de piezas. El manual completo por páginas está en tu página privada, o en el <a href="${PDF}" target="_blank" rel="noopener">PDF</a>.</p>`);
 }
 function chips() { $('m-chips').innerHTML = ['compartimiento', 'purga', 'varilla', 'transmision', 'filtro', 'bujias', 'o2', 'fusibles', 'gato'].map(id => `<button class="small" data-pieza="${id}">${Taller.P.find(p => p.id === id).t}</button>`).join(''); }
-async function verPieza(id) { const p = Taller.P.find(x => x.id === id); if (!p) return; $('m-q').value = p.t; location.hash = '#manual'; const mine = ++mq; await Taller.cargar(); if (mine === mq) $('m-out').innerHTML = pieza(p) + '<div class="actions"><button data-askm>Preguntarle a Claude</button></div>'; }
+async function verPieza(id) { const p = Taller.P.find(x => x.id === id); if (!p) return; $('m-q').value = p.t; location.hash = '#manual'; const mine = ++mq; await Taller.cargar(); if (mine === mq) (mRe = () => { $('m-out').innerHTML = pieza(p) + '<div class="actions"><button data-askm>Preguntarle a Claude</button></div>'; })(); }
 async function verPagina(n) {
   await Taller.cargar();
   if (!Taller.hay()) return dialog(`<h2>Manual, página ${n}</h2><p>Abre el PDF y ve a la página ${n + 1} del archivo, que es la ${n} impresa.</p><p><a href="${PDF}#page=${n + 1}" target="_blank" rel="noopener">Abrir el manual</a></p>` + closeBtn);
@@ -522,17 +615,17 @@ document.addEventListener('click', e => {
 /* Sincronización */
 const SYNC = {wait:'Sincronizando con tu cuenta…', busy:'Guardando en tu cuenta…', ok:'Sincronizado entre tus dispositivos.', slow:'Sin respuesta de tu cuenta. Los cambios quedan aquí y se enviarán al reconectar.', off:'Sin sincronizar. Los datos quedan solo en este dispositivo.'};
 if (window.claude?.use) touched = Sync.start({store, claude:window.claude, onState:s => { $('sync').textContent = SYNC[s]; }, onData() {
-  imperial = store.get('imp', false);
-  if (document.activeElement !== $('odo')) $('odo').value = odo() || '';
+  if (store.get('imp', false) !== imperial) unidades(!imperial);
+  if (document.activeElement !== $('odo')) pOdo();
   $('use').value = store.get('use', 's');
   repUi(); escUi(); if (!run) { chat = store.get('chat', []); aiUi(); }
   if (!$('maint').contains(document.activeElement)) maint();
-  repUi(); gasUi(); fillsUi(); tripsUi(); paint();
+  $('umb').value = store.get('umb', 25); repUi(); gasUi(); fillsUi(); tripsUi(); paint();
 }});
 
 /* Secciones */
 const V = ['tablero', 'avanzado', 'manual', 'historial', 'consumo', 'claude', 'escaner', 'mantenimiento', 'sintomas', 'ficha'];
 function route() { const h = V.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'tablero'; V.forEach(v => $('v-' + v).hidden = v !== h); document.querySelectorAll('nav a').forEach(a => a.hash === '#' + h ? (a.setAttribute('aria-current', 'page'), a.scrollIntoView({block:'nearest', inline:'center'})) : a.removeAttribute('aria-current')); }
 addEventListener('hashchange', () => { route(); scrollTo(0, 0); paint(); });
-chips(); escUi(); openTrip(); route(); intro(); state(); paint(); symptoms(); maint(); repUi(); gasUi(); fillsUi(); aiUi(); Asistente.ready.then(aiUi);
+chips(); openTrip(); route(); intro(); state(); unidades(imperial); aiUi(); Asistente.ready.then(aiUi);
 }

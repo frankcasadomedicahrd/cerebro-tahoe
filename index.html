@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<title>Cerebro Tahoe</title>
+<meta name="claude:search" content="Asistente de diagnóstico y mantenimiento para Chevrolet Tahoe 2016 4x4 5.3L V8. Muestra indicadores OBD-II en vivo, mide el consumo de combustible, responde preguntas con Claude, lee códigos de falla, guía por síntomas, lleva el mantenimiento y reúne capacidades, fusibles y recalls. Panel azul con relojes blancos.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="style.css">
+</head><body>
+<header>
+  <div class="wrap top">
+    <div><h1>Cerebro Tahoe</h1><p id="status">2016 · 4x4 · 5.3L V8</p></div>
+    <button id="connect" class="light">Conectar</button>
+  </div>
+  <nav class="wrap scroll" aria-label="Secciones">
+    <a href="#tablero">Tablero</a><a href="#consumo">Consumo</a><a href="#claude">Claude</a><a href="#escaner">Escáner</a><a href="#mantenimiento">Servicio</a><a href="#sintomas">Síntomas</a><a href="#ficha">Ficha</a>
+  </nav>
+</header>
+<div id="simbar" hidden><div class="wrap">Datos simulados. No son de tu vehículo.</div></div>
+<div id="alerts" aria-live="polite"></div>
+<main>
+  <section id="v-tablero">
+    <div class="dash"><div class="wrap">
+      <div id="dials"></div>
+      <div id="start"><p id="startmsg"></p><button id="demo" class="ghost">Ver demostración</button></div>
+    </div></div>
+    <div class="wrap"><details class="item" id="diag" hidden><summary><h3>Detalle de la conexión</h3></summary><pre id="diagout"></pre><button id="diagcopy" class="small">Copiar detalle</button></details></div>
+    <div class="wrap"><div class="row"><h2>Señales del motor</h2><button id="units" class="small"></button></div><div class="actions"><button id="snap">Copiar lectura para Claude</button></div><div id="tiles"></div>
+    <p class="note">Las señales marcadas "GM" no son parte de la norma OBD-II. Compáralas con el tablero antes de confiar en ellas.</p></div>
+  </section>
+  <section id="v-consumo" hidden>
+    <div class="dash"><div class="wrap"><div id="eco"></div><div id="ecobar"></div></div></div>
+    <div class="wrap">
+      <p id="econote" class="note" role="status"></p>
+      <h2>Qué mejorar</h2><div id="advice"></div>
+      <h2>Tanqueo</h2>
+      <p>Llena hasta que la pistola corte y anota aquí. Con dos tanqueos llenos tienes tu consumo real, y la app corrige su medición.</p>
+      <div class="grid2"><div><label for="f-gal">Galones</label><input id="f-gal" type="number" inputmode="decimal" min="0" step="0.01"></div><div><label for="f-odo">Odómetro (km)</label><input id="f-odo" type="number" inputmode="numeric" min="0"></div>
+      <div><label for="gas">Gasolina</label><select id="gas"><option value="premium">Premium, 95 RON</option><option value="regular">Regular, 89 RON</option></select></div><div><label for="price">Precio por galón (RD$)</label><input id="price" type="number" inputmode="decimal" min="0" step="0.1"></div></div>
+      <p id="gasnote" class="note"></p>
+      <div class="actions"><button id="fill">Guardar tanqueo</button></div>
+      <div id="fills"></div>
+      <h2>Viajes</h2><div class="actions"><button id="newtrip" class="small">Empezar viaje nuevo</button></div><div id="trips"></div>
+      <h2>Gastar menos, según el manual</h2><div id="ecotips"></div>
+    </div>
+  </section>
+  <section id="v-claude" hidden><div class="wrap">
+    <h2>Pregúntale a Claude</h2>
+    <div id="ai-setup"></div>
+    <div id="chat" aria-live="polite"></div>
+    <div id="ai-box"><div id="ai-ideas" class="actions"></div>
+      <label for="ai-q">Tu pregunta</label><textarea id="ai-q" rows="3"></textarea>
+      <label class="check"><input type="checkbox" id="ai-web"> Buscar en internet (precios, talleres, boletines)</label>
+      <div class="actions"><button id="ai-go">Preguntar</button><button id="ai-new" class="small">Borrar conversación</button></div>
+    </div>
+    <p id="ai-note" class="note"></p>
+  </div></section>
+  <section id="v-escaner" hidden><div class="wrap">
+    <h2>Códigos de falla</h2>
+    <div class="actions"><button id="scan">Escanear</button><button id="clear" class="small" hidden>Borrar códigos</button><button id="copy" class="small" hidden>Copiar informe</button><button id="ask" class="small" hidden>Preguntar a Claude</button></div>
+    <p id="scanmsg" class="note" role="status">Conecta el adaptador y pulsa Escanear.</p>
+    <div id="scanout"></div>
+    <h2>Buscar un código</h2>
+    <label for="code">Escribe el código que te dieron, por ejemplo P0304</label>
+    <input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false">
+    <div id="codeout"></div>
+    <h2>Prueba de batería</h2>
+    <p>Mide con el motor apagado y luego encendido.</p>
+    <div class="actions"><button id="bat" class="small">Medir ahora</button></div><div id="batout" role="status"></div>
+  </div></section>
+  <section id="v-sintomas" hidden><div class="wrap">
+    <h2>¿Qué hace la camioneta?</h2>
+    <label for="q">Describe el problema</label><input id="q" placeholder="ruido, freno, aire, vibra…" autocomplete="off">
+    <div id="sym"></div>
+    <h2>Optimizar</h2><div id="tune"></div>
+  </div></section>
+  <section id="v-mantenimiento" hidden><div class="wrap">
+    <h2>Piezas y servicios por odómetro</h2>
+    <div class="grid2"><div><label for="odo">Odómetro (km)</label><input id="odo" type="number" inputmode="numeric" min="0" max="999999"></div>
+    <div><label for="use">Uso</label><select id="use"><option value="s">Severo: calor, tapones, lomas o remolque</option><option value="n">Normal</option></select></div></div>
+    <p id="odonote" class="note"></p><div class="actions"><button id="parts" class="small">Copiar lista de piezas</button></div><div id="maint"></div>
+    <h2>Historial de reparaciones</h2><p id="repsum" class="note"></p><div id="reps"></div>
+    <details class="item" id="r-form"><summary><h3>Agregar reparación</h3></summary>
+      <label for="r-t">Qué se hizo</label><input id="r-t" maxlength="200" autocomplete="off">
+      <div class="grid2"><div><label for="r-d">Fecha</label><input id="r-d" type="date"></div><div><label for="r-km">Odómetro (km), si lo sabes</label><input id="r-km" type="number" inputmode="numeric" min="0"></div>
+      <div><label for="r-cost">Costo (RD$)</label><input id="r-cost" type="number" inputmode="decimal" min="0"></div><div><label for="r-who">Taller</label><input id="r-who" maxlength="80" autocomplete="off"></div>
+      <div><label for="r-until">Garantía hasta</label><input id="r-until" type="date"></div></div>
+      <div class="actions"><button id="r-add">Guardar reparación</button></div></details>
+    <p class="note">El manual clasifica el calor y el tráfico pesado como uso severo: en Santo Domingo, usa ese. Intervalos del programa GM 2016, convertidos de millas; la rotación sigue el manual de México. Las piezas marcadas "por desgaste" son orientación general de Chevrolet: mide antes de cambiar.</p>
+  </div></section>
+  <section id="v-ficha" hidden><div class="wrap">
+    <h2>Recalls de este modelo</h2><p>Que aparezcan aquí no significa que tu VIN esté incluido. Compruébalo en NHTSA o con Santo Domingo Motors, representante de Chevrolet en el país. En los vehículos incluidos, la reparación es gratuita.</p><div id="recalls"></div>
+    <h2>Capacidades y piezas</h2><table id="specs"></table>
+    <h2>Fusibles</h2><p>El amperaje está grabado en cada fusible. Reemplázalo siempre por uno igual.</p><div id="fuses"></div>
+    <h2>Manuales y fuentes</h2><ul id="links"></ul>
+  </div></section>
+</main>
+<footer class="wrap"><p id="sync" class="note" role="status">Los datos se guardan solo en este dispositivo.</p></footer>
+<dialog id="dlg"><div id="dlgbody"></div></dialog>
+<script src="obd.js"></script><script src="transports.js"></script><script src="data.js"></script><script src="fuel.js"></script><script src="claude.js"></script><script src="sync.js"></script><script src="app.js"></script>
+</body></html>

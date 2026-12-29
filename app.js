@@ -289,7 +289,8 @@ $('dlgbody').addEventListener('click', e => {
     if (![R, G0, E0, F1, T1].some(x => Object.keys(x).length)) throw 0;
     une('fills', F1, 'odo'); une('trips', T1, 'at'); if (o.niv?.p >= 0 && o.niv.p <= 100 && o.niv.at > (store.get('niv', null)?.at || 0)) store.set('niv', num0(o.niv, ['p', 'at', 'odo'])); fillsUi(); tripsUi();
     store.set('esc', {...E0, ...store.get('esc', {})}); escUi();
-    store.set('rep', {...R, ...store.get('rep', {})}); store.set('log', {...G0, ...store.get('log', {})}); if (+o.odo > odo()) { store.set('odo', +o.odo); pOdo(); }
+    store.set('rep', {...R, ...store.get('rep', {})}); { const L = {...store.get('log', {})}; for (const k in G0) if (!L[k] || G0[k].d > L[k].d) L[k] = G0[k]; store.set('log', L); } // gana el servicio más reciente
+    if (+o.odo > odo()) { store.set('odo', +o.odo); pOdo(); }
     $('dlg').close(); repUi(); maint(); toast('Historial agregado.');
   } catch { toast('Ese texto no es un historial copiado de esta app.'); }
 });

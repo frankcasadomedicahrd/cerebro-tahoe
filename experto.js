@@ -69,8 +69,8 @@ const Experto = (() => {
   };
   // Hallazgos que cruzan varias señales, el más importante primero.
   function hallazgos(v) {
-    const H = [], add = (c, t, d, haz, part, ya) => H.push({c, t, d, haz:haz || [], part, ya});
-    for (const k of ORDEN) { const j = juicio(k, v); if ((j.c === 'r' || j.c === 'a') && !/tft\d|eth/.test(k)) { const [t, haz] = S[k][j.d]; add(j.c, t, '', haz, S[k].part, urge(k, j.c)); } }
+    const H = [], add = (c, t, d, haz, part, ya, k) => H.push({c, t, d, haz:haz || [], part, ya, k});
+    for (const k of ORDEN) { const j = juicio(k, v); if ((j.c === 'r' || j.c === 'a') && !/tft\d|eth/.test(k)) { const [t, haz] = S[k][j.d]; add(j.c, t, '', haz, S[k].part, urge(k, j.c), k); } }
     if (v.fs === 8 || v.fs === 16) add('a', v.fs === 8 ? 'La computadora no controla la mezcla' : 'Un sensor de oxígeno falla', 'Escanea: debe haber un código de sensor o de mezcla.', [], 'o2');
     const L = [v.ltft1, v.ltft2], n = x => (x > 0 ? '+' : '') + x.toFixed(1) + ' %';
     if (L.every(x => x != null) && !['off', 'no'].includes(estado(v))) {

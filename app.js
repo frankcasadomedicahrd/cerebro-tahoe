@@ -48,7 +48,7 @@ function paint() {
   if (!$('v-avanzado').hidden) experto();
   if (!$('v-tablero').hidden) inicio();
   coach();
-  const h = link ? firmes('B', Brain.live(vals)).filter(a => a.u !== 'v').map(a => `<div class="alert ${a.u}"><div class="wrap"><b>${a.t}</b>${a.d}</div></div>`).join('') : '';
+  const h = link ? firmes('B', Brain.live(asienta(vals))).filter(a => a.u !== 'v').map(a => `<div class="alert ${a.u}"><div class="wrap"><b>${a.t}</b>${a.d}</div></div>`).join('') : '';
   if ($('alerts').innerHTML !== h) $('alerts').innerHTML = h; // evita repetir el aviso a lectores de pantalla
 }
 const cx = t => { $('connect').textContent = t; $('connect2').textContent = t === 'Conectar' ? 'Conectar el adaptador' : t; };
@@ -73,7 +73,7 @@ async function start(io, demo) {
     const id = await l.init();
     if (session !== me) { io.close(); return; }
     busyIo = null; if (!demo) step('Conectado: ' + id);
-    link = l; demoOn = demo; vals = {}; seen = {}; dur = {}; last = null; nivS = sube = null; golpe = null; renderScan(); openTrip(); state(demo ? 'Demostración' : 'Conectado'); paint(); if (!demo) readOdo(l); loop(l);
+    link = l; demoOn = demo; vals = {}; seen = {}; dur = {}; leida = {}; fase = null; last = null; nivS = sube = null; golpe = null; renderScan(); openTrip(); state(demo ? 'Demostración' : 'Conectado'); paint(); if (!demo) readOdo(l); loop(l);
   } catch (e) { l.closed = true; try { io.close(); } catch {} if (session === me) { busyIo = null; if (!demo) diag(e.message); state(); intro(e.message); } }
 }
 function disconnect() { session++; if (link && !demoOn) flush(); if (link) { link.closed = true; link.io.close(); } link = null; nivS = sube = null; vals = {}; if (demoOn) { last = null; renderScan(); } demoOn = false; openTrip(); state(); paint(); }
@@ -601,8 +601,16 @@ function firmes(n, L) {
   for (const id in D) if (s(D[id].ult) >= ESPERA.fuera) delete D[id];
   return Object.values(D).filter(d => d.ok).map(d => d.h).sort((a, b) => (b.c === 'r') - (a.c === 'r'));
 }
-const hall = v => firmes('H', Experto.hallazgos(v));
-function juz(k, v) { const j = Experto.juicio(k, v), mal = j.c === 'a' || j.c === 'r', F = firmes('j' + k, mal ? [{...j, ya:Experto.urge(k, j.c)}] : []); return F[0] && link && !demoOn ? F[0] : mal && link && !demoOn ? {c:'v', tol:1, t:'Momentáneo'} : j; }
+// Al soltar el acelerador, lo que se juzga en ralentí espera a que el motor se asiente y a una lectura nueva. Un valor de peligro no espera.
+const ASENTAR = ['rpm', 'map', 'load', 'tps', 'maf', 'rail', 'lam', 'stft1', 'stft2']; let leida = {}, fase = null, CALMA = 15;
+function reposo() { const e = Experto.estado(vals); if (fase?.e !== e) fase = {e, t:Date.now()}; return fase; }
+function espera(k) {
+  if (!link || demoOn || !ASENTAR.includes(k)) return false; const f = reposo(); if (f.e !== 'idle' && f.e !== 'hi') return false;
+  return (Date.now() - f.t < CALMA * 1000 || !(leida[k] >= f.t + CALMA * 333)) && Experto.juicio(k, vals).c !== 'r';
+}
+const asienta = v => link && !demoOn ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k !== 'rpm' && espera(k) ? null : x])) : v;
+const hall = v => firmes('H', Experto.hallazgos(asienta(v)).filter(h => h.k !== 'rpm' || !espera('rpm')));
+function juz(k, v) { if (v[k] != null && espera(k)) return {c:'n', t:'Estabilizando'}; const j = Experto.juicio(k, v), mal = j.c === 'a' || j.c === 'r', F = firmes('j' + k, mal ? [{...j, ya:Experto.urge(k, j.c)}] : []); return F[0] && link && !demoOn ? F[0] : mal && link && !demoOn ? {c:'v', tol:1, t:'Momentáneo'} : j; }
 let seen = {}, lect = store.get('lect', null), mixD = {}, xBuilt = '';
 // Sin conexión manda la última lectura guardada, la misma que resume Inicio; la recién pegada se ve hasta cerrar.
 let pegada = false; const ultL = () => escs().find(([, r]) => Object.keys(r.v || {}).length)?.[1], usaL = () => !!lect && (pegada || !ultL());
@@ -673,7 +681,7 @@ $('x-copy').onclick = () => {
 };
 $('x-cmp').onclick = () => { location.hash = '#comparar'; };
 let med = null, MED = 60; // medición en curso: junta cada valor que llega y al final guarda el promedio
-function toma(k, v) { if (med && v != null && k !== 'fs') { const s = med.s[k] ||= [0, 0]; s[0] += v; s[1]++; } }
+function toma(k, v) { if (v != null) leida[k] = Date.now(); reposo(); if (med && v != null && k !== 'fs') { const s = med.s[k] ||= [0, 0]; s[0] += v; s[1]++; } }
 const LADO = {a:'antes', b:'después'}, cmps = () => Object.entries(store.get('cmp', {})).sort((x, y) => y[1].at - x[1].at);
 const guardaC = (id, c) => { const L = {...store.get('cmp', {})}; if (c) L[id] = c; else delete L[id]; store.set('cmp', L); cmpUi(); };
 const malC = () => vals.speed > 0 ? 'Hazlo estacionado.' : vals.rpm == null || vals.rpm < 400 || vals.rpm > 1000 ? 'Deja el motor encendido, en ralentí.' : vals.ect == null || vals.ect < 80 ? ut('El motor debe pasar de 80 °C.') : '';

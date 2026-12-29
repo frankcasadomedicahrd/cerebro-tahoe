@@ -15,7 +15,7 @@ header{background:var(--dash);color:#fff;padding-top:env(safe-area-inset-top)}
 #tabs{position:fixed;z-index:5;inset:auto 0 0;display:grid;grid-template-columns:repeat(5,1fr);background:var(--bg);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
 #tabs a{display:grid;justify-items:center;gap:2px;padding:4px 0;min-height:52px;color:var(--mut);font-size:13px;font-weight:600;text-decoration:none}#tabs svg{width:52px;height:28px;padding:2px 0;border-radius:14px}
 #tabs a[aria-current]{color:var(--blue)}#tabs a[aria-current] svg{background:var(--sel)}
-#sub{display:flex;gap:4px;margin:16px 0 0;padding:4px;background:var(--soft);border-radius:10px}#sub a{flex:1;display:grid;place-items:center;min-height:44px;border-radius:7px;color:var(--ink);text-decoration:none;font-weight:600;font-size:16px}#sub a[aria-current]{background:var(--dash);color:#fff}
+#sub{display:flex;gap:4px;margin:16px 0 0;padding:4px;background:var(--soft);border-radius:10px}#sub a{flex:1;display:grid;place-items:center;min-height:44px;border-radius:7px;color:var(--ink);text-decoration:none;font-weight:600;font-size:16px}#sub a[aria-current]{background:var(--dash);color:#fff}@media(max-width:380px){#sub{gap:2px;padding:3px}#sub a{font-size:14.5px;min-width:0}}@media(max-width:340px){#sub a{font-size:14px}}
 button,input,select,textarea{font:inherit;color:inherit;min-height:48px;border-radius:8px}
 button{border:0;background:var(--dash);color:#fff;padding:9px 18px;font-weight:600;cursor:pointer}
 button:disabled{opacity:.5}

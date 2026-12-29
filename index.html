@@ -18,7 +18,7 @@
 <main>
   <section id="v-tablero"><div class="wrap">
     <div id="dials" hidden></div>
-    <div class="actions" id="vivo" hidden><button id="snap" class="small ancha">Copiar lectura para Claude</button></div>
+    <div class="actions" id="vivo" hidden><button id="snap" class="small ancha">Copiar valores en vivo</button></div>
     <div id="start"><p id="startmsg" role="status"></p><div class="actions"><button id="connect2">Conectar el adaptador</button><button id="demo" class="small">Ver demostración</button></div></div>
     <details class="item" id="diag" hidden><summary><h3>Detalle de la conexión</h3></summary><pre id="diagout"></pre><button id="diagcopy" class="small">Copiar detalle</button></details>
     <h2>Cómo está tu Tahoe</h2>
@@ -32,14 +32,25 @@
     <div class="dash"><div class="wrap"><p id="x-state"></p><h2 id="x-top" class="big"></h2><p id="x-sub"></p><ul id="x-do"></ul><div id="x-act" class="actions"></div></div></div>
     <div class="wrap">
       <p id="x-src" class="note" role="status"></p>
+      <div class="actions"><button id="x-copy" class="small" hidden>Copiar valores</button><button id="x-cmp" class="small">Comparar antes y después</button></div>
       <div id="x-more"></div>
       <div id="x-rows"></div>
       <details class="sec"><summary><h2>Prueba de mezcla</h2></summary><p>Compara el ralentí con 2,500 rpm para saber dónde buscar. Motor caliente, en Park, al aire libre y con el aire apagado.</p>
       <div class="actions"><button id="x-lo" class="small">1. Medir en ralentí</button><button id="x-hi" class="small">2. Medir a 2,500 rpm</button></div><div id="x-mix" role="status"></div></details>
-      <details class="sec"><summary><h2>Analizar una lectura copiada</h2></summary><p>Si conectas el adaptador en otra página, toca allá "Copiar lectura para Claude" y pégala aquí.</p>
+      <details class="sec"><summary><h2>Analizar una lectura copiada</h2></summary><p>Si conectas el adaptador en otra página, toca allá "Copiar valores en vivo" y pega el texto aquí.</p>
       <label for="x-txt">Lectura</label><textarea id="x-txt" rows="3"></textarea><div class="actions"><button id="x-paste" class="small">Analizar</button><button id="x-clear" class="small" hidden>Quitar lectura</button></div></details>
       <p class="note">Los rangos marcados "orientativo" son práctica común de diagnóstico, no límites de GM. Confirma con el manual de taller antes de cambiar piezas.</p>
     </div></section>
+  <section id="v-comparar" hidden><div class="wrap">
+    <h2>Antes y después</h2><p>Mide la camioneta antes y después de un cambio de aceite, un aditivo o una limpieza, y mira qué cambió.</p>
+    <p id="c-prog" class="brain" role="status" hidden></p>
+    <details class="sec prim" id="c-form"><summary><h2>Nueva comparación</h2></summary>
+      <label for="c-n">Qué vas a probar</label><input id="c-n" maxlength="80" autocomplete="off">
+      <div class="actions" id="c-ideas"><button class="small">Cambio de aceite</button><button class="small">Aditivo de gasolina</button><button class="small">Aditivo de aceite</button><button class="small">Limpieza de inyectores</button></div>
+      <div class="actions"><button id="c-add">Crear</button></div></details>
+    <div id="c-list"></div>
+    <details class="sec"><summary><h2>Cómo medir para que sirva</h2></summary><ol><li>Maneja unos 15 minutos para que el motor llegue a su temperatura.</li><li>Estaciona en Park, con el motor en ralentí y el aire apagado. Mide.</li><li>Repite otro día, hasta tener 3 mediciones de antes.</li><li>Haz el servicio o usa el producto como indica su envase. No cambies nada más a la vez.</li><li>Mide 3 veces después, en las mismas condiciones.</li></ol><p>Un cambio cuenta cuando es mayor que lo que el valor se mueve solo entre tus mediciones. Para un aditivo, lo que más dice es el consumo de tus viajes. Estos valores no miden el desgaste del motor ni el estado del aceite: para eso existe el análisis de aceite en laboratorio.</p></details>
+  </div></section>
   <section id="v-manual" hidden><div class="wrap">
     <h2>¿Dónde está? ¿Cómo se hace?</h2>
     <form id="m-form" class="find"><label for="m-q" hidden>Buscar en el manual</label><input id="m-q" type="search" placeholder="Válvula de purga, cambiar una goma…" autocomplete="off"><button>Buscar</button></form>
@@ -132,5 +143,5 @@
 </main>
 <footer class="wrap"><p id="sync" class="note" role="status">Los datos se guardan solo en este dispositivo.</p></footer>
 <dialog id="dlg"><div id="dlgbody"></div></dialog>
-<script src="obd.js"></script><script src="transports.js"></script><script src="data.js"></script><script src="unidades.js"></script><script src="fuel.js"></script><script src="claude.js"></script><script src="experto.js"></script><script src="taller.js"></script><script src="sync.js"></script><script src="app.js"></script>
+<script src="obd.js"></script><script src="transports.js"></script><script src="data.js"></script><script src="unidades.js"></script><script src="fuel.js"></script><script src="claude.js"></script><script src="experto.js"></script><script src="taller.js"></script><script src="comparar.js"></script><script src="sync.js"></script><script src="app.js"></script>
 </body></html>

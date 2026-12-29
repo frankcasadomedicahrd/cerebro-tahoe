@@ -83,7 +83,7 @@ async function loop(l) {
     const ks = ['rpm', 'speed', l.has('frate') ? 'frate' : 'maf', 'fs', slow[i++ % slow.length]];
     for (const k of ks) {
       if (link !== l) return;
-      try { const v = await lock(() => link === l ? l.read(k) : null); if (link !== l) return; vals[k] = v; fails = 0; }
+      try { const v = await lock(() => link === l ? l.read(k) : null); if (link !== l) return; vals[k] = v; toma(k, v); fails = 0; }
       catch (e) { vals[k] = null; if (++fails > 5 && link === l) { disconnect(); intro('El adaptador dejó de responder. Vuelve a conectar.'); return; } }
     }
     track(); vistos(); paint(); await new Promise(r => setTimeout(r, 60));
@@ -123,7 +123,7 @@ function reading() {
   const live = Object.keys(SIG).filter(k => vals[k] != null).map(k => `${SIG[k].name}: ${show(k).join(' ')}`);
   return [`Lectura Cerebro Tahoe${demoOn ? ' (DATOS SIMULADOS)' : ''} · ${new Date().toLocaleString('es-DO')}`, live.length ? live.join('\n') : 'Sin datos en vivo.', last ? report() : 'Sin escaneo de códigos.', steps.length ? 'Conexión:\n' + steps.join('\n') : ''].filter(Boolean).join('\n\n');
 }
-$('snap').onclick = () => copyText(reading(), 'Lectura copiada, sin tu VIN. Pégala en el chat.');
+$('snap').onclick = () => copyText(reading(), 'Valores copiados, sin tu VIN. Pégalos en tu chat con Claude.');
 $('diagcopy').onclick = () => copyText(steps.join('\n'), 'Detalle copiado.');
 // Cambia toda la app a la vez, también lo que esté a medio escribir en un odómetro.
 function unidades(nuevo) {
@@ -134,7 +134,7 @@ function unidades(nuevo) {
   $('tune').innerHTML = KB.tune.map(t => `<div class="item"><h3>${t.t}</h3><p>${ut(t.d)}</p></div>`).join('');
   $('specs').innerHTML = '<tbody>' + KB.specs.map(s => `<tr><td>${s[0]}</td><td>${ut(s[1])}</td></tr>`).join('') + '</tbody>';
   $('ecotips').innerHTML = KB.eco.map(e => `<div class="item"><h3>${e[0]}</h3><p>${ut(e[1])}</p><p class="note">${e[2]}</p></div>`).join('');
-  $('umb').value = store.get('umb', 25); symptoms(); maint(); repUi(); escUi(); gasUi(); fillsUi(); tripsUi(); if (last) renderScan(); $('code').oninput({target:$('code')}); if (mixD.lo || mixD.hi) mixUi(); mRe(); paint();
+  $('umb').value = store.get('umb', 25); symptoms(); maint(); repUi(); escUi(); gasUi(); fillsUi(); tripsUi(); cmpUi(); if (last) renderScan(); $('code').oninput({target:$('code')}); if (mixD.lo || mixD.hi) mixUi(); mRe(); paint();
 }
 $('units').onclick = () => { store.set('imp', !imperial); unidades(!imperial); };
 
@@ -144,7 +144,7 @@ function codeCard(c, tag, open) {
   return `<details class="item" ${open ? 'open' : ''}><summary><h3>${esc(c)} · ${esc(k.t)}</h3><span class="tag ${k.known ? k.u : ''}">${k.known ? URG[k.u] : 'Sin ficha'}</span></summary>${tag ? `<p class="note">${tag}</p>` : ''}${k.c.length ? `<b>Causas probables</b><ul>${li(k.c)}</ul>` : ''}<b>Qué hacer</b><ol>${li(k.p)}</ol></details>`;
 }
 function renderScan() {
-  $('clear').hidden = $('copy').hidden = $('ask').hidden = !last; if (!last) { $('scanout').innerHTML = ''; return; }
+  $('clear').hidden = $('copy').hidden = $('ask').hidden = !last; if (!conIA()) $('ask').hidden = true; if (!last) { $('scanout').innerHTML = ''; return; }
   const m = {}; for (const [n, L] of [['Guardado', last.stored], ['Pendiente', last.pending], ['Permanente', last.permanent]]) for (const x of L) (m[x.code] ||= new Set()).add(n);
   const cs = Object.keys(m), r = last.ready, v = last.vin && Brain.vin(last.vin), inc = r ? r.tests.filter(t => !t.ok) : [];
   $('scanmsg').textContent = `${last.demo ? 'Simulado. ' : ''}${cs.length ? cs.length + (cs.length === 1 ? ' código' : ' códigos') : 'Sin códigos de motor ni transmisión'}${r ? ' · Check Engine ' + (r.mil ? 'encendida' : 'apagada') : ''}. Este escaneo no lee bolsas de aire ni todos los códigos de ABS.`;
@@ -301,7 +301,7 @@ $('r-add').onclick = () => {
   if (!r.d || !r.t) return toast('Completa la fecha y qué se hizo.');
   store.set('rep', {...store.get('rep', {}), [editing || Date.now().toString(36)]:r}); repForm(null); repUi(); toast('Guardado en el historial.');
 };
-$('h-copy').onclick = () => copyText('HISTORIAL-TAHOE ' + JSON.stringify({rep:store.get('rep', {}), log:store.get('log', {}), esc:store.get('esc', {}), odo:odo(), fills:store.get('fills', []), trips:viajes(), ...(store.get('niv', null) ? {niv:store.get('niv', null)} : {})}), 'Historial copiado.');
+$('h-copy').onclick = () => copyText('HISTORIAL-TAHOE ' + JSON.stringify({rep:store.get('rep', {}), log:store.get('log', {}), esc:store.get('esc', {}), cmp:store.get('cmp', {}), odo:odo(), fills:store.get('fills', []), trips:viajes(), ...(store.get('niv', null) ? {niv:store.get('niv', null)} : {})}), 'Historial copiado.');
 $('s-paste').onclick = $('h-paste').onclick = () => dialog('<h2>Pegar historial</h2><p>Incluye mantenimiento y escaneos.</p><label for="h-txt">Texto copiado</label><textarea id="h-txt" rows="5"></textarea><p class="actions"><button data-hp>Agregar</button>' + closeBtn + '</p>');
 $('dlgbody').addEventListener('click', e => {
   if (!('hp' in e.target.dataset)) return;
@@ -314,9 +314,11 @@ $('dlgbody').addEventListener('click', e => {
     const num0 = (r, K) => Object.fromEntries(K.filter(k => Number.isFinite(r[k])).map(k => [k, r[k]])), une = (k, L, id) => { const M = new Map([...L, ...store.get(k, [])].map(x => [x[id], x])); if (L.length) store.set(k, [...M.values()].sort((a, b) => b[id] - a[id]).slice(0, 60)); };
     const F1 = (Array.isArray(o.fills) ? o.fills : []).slice(0, 60).filter(f => f && day.test(f.d) && f.odo > 0 && f.gal > 0 && f.gal <= 60 && f.price > 0).map(f => ({d:f.d, ...num0(f, ['odo', 'gal', 'price', 'niv']), ...(f.src === 's' ? {src:'s'} : {}), ...(f.est && !f.m ? {est:1} : {}), ...(f.pend ? {pend:1} : {})}));
     const T1 = (Array.isArray(o.trips) ? o.trips : []).slice(0, 60).filter(t => t && t.at > 0 && t.km > 0 && t.L >= 0).map(t => ({...num0(t, ['at', 'km', 'L', 'idle', 's', 'idleS', 'idleL', 'fastS', 'over', 'hard', 'brake', 'ect0', 'odo']), ...(t.r ? {r:txt(t.r, 40)} : {})}));
-    if (![R, G0, E0, F1, T1].some(x => Object.keys(x).length)) throw 0;
+    const C0 = {}, mide = L => (Array.isArray(L) ? L : []).filter(m => m && m.at > 0 && m.v).slice(0, 6).map(m => ({at:+m.at, v:Object.fromEntries(Object.entries(m.v).filter(([k, x]) => SIG[k] && Number.isFinite(x))), ...(+m.km > 0 ? {km:+m.km} : {})}));
+    for (const [id, c] of Object.entries(o.cmp || {}).slice(0, 40)) if (/^[\w-]{1,60}$/.test(id) && c?.n && c.at > 0) C0[id] = {n:txt(c.n, 80), at:+c.at, a:mide(c.a), b:mide(c.b)};
+    if (![R, G0, E0, F1, T1, C0].some(x => Object.keys(x).length)) throw 0;
     une('fills', F1, 'odo'); une('trips', T1, 'at'); if (o.niv?.p >= 0 && o.niv.p <= 100 && o.niv.at > (store.get('niv', null)?.at || 0)) store.set('niv', num0(o.niv, ['p', 'at', 'odo'])); fillsUi(); tripsUi();
-    store.set('esc', {...E0, ...store.get('esc', {})}); escUi();
+    store.set('esc', {...E0, ...store.get('esc', {})}); escUi(); { const L = {...store.get('cmp', {})}; for (const id in C0) { const x = L[id], M = l => [...new Map([...C0[id][l], ...(x?.[l] || [])].map(m => [m.at, m])).values()].sort((p, q) => p.at - q.at).slice(-6); L[id] = {...C0[id], a:M('a'), b:M('b')}; } if (Object.keys(C0).length) store.set('cmp', L); cmpUi(); }
     { const L = store.get('rep', {}); for (const id in L) R[id] = {...R[id], ...L[id]}; store.set('rep', R); } { const L = {...store.get('log', {})}; for (const k in G0) if (!L[k] || G0[k].d > L[k].d) L[k] = G0[k]; store.set('log', L); } // gana el servicio más reciente
     if (+o.odo > odo()) { store.set('odo', +o.odo); pOdo(); }
     $('dlg').close(); repUi(); maint(); toast('Historial agregado.');
@@ -557,7 +559,7 @@ function aiUi() {
   const share = Transports.isAndroidApp() ? '<button class="small" data-ai="share">Abrir en la app de Claude</button>' : '';
   $('ai-setup').innerHTML = k === 'clave' ? `<p>Claude ve tu odómetro, códigos, consumo y servicios en cada pregunta.</p><div class="actions">${share}<button class="small" data-ai="drop">Quitar mi clave</button></div>`
     : k === 'cuenta' ? '<p>Usa tu cuenta de Claude: la primera vez te pedirá permiso. Aquí Claude ve lo que hayas guardado en esta página, no los datos en vivo de la camioneta.</p>'
-    : k === 'no' ? '<p>Claude funciona en la app Android o en la página de claude.ai con tu sesión iniciada.</p>'
+    : k === 'no' ? ''
     : `<div class="item"><h3>Con tu cuenta de Claude</h3><p>Envía los datos de la camioneta a la app de Claude, donde ya tienes tu sesión. Cuenta dentro de los límites de tu plan, sin cargo aparte.</p><button data-ai="share">Abrir en la app de Claude</button></div>
       <div class="item"><h3>Dentro de esta app</h3><p>Necesita una clave API, que se crea en <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a>. Se paga por uso, aparte de tu plan de Claude. Ponle un límite de gasto a la cuenta.</p><label for="ai-key">Clave API</label><input id="ai-key" type="password" autocomplete="off" placeholder="sk-ant-…"><p class="actions"><button class="small" data-ai="key">Guardar clave</button></p><p class="note">Se guarda cifrada en este teléfono y solo se envía a Anthropic.</p></div>`;
   $('ai-note').textContent = can ? 'Al preguntar se envían a Anthropic tu pregunta y esos datos, sin tu VIN. Claude puede equivocarse: confirma antes de tocar frenos, dirección o combustible.' : '';
@@ -628,6 +630,7 @@ function experto() {
   const act = (top?.haz || []).join('|') + top?.part + imperial; if ($('x-do').dataset.s !== act) { $('x-do').dataset.s = act; $('x-do').innerHTML = li(top?.haz || []); $('x-act').innerHTML = top?.part ? piezaBtn(top.part).replace('small', 'ghost') : ''; }
   const more = H.slice(1).map(h => `<div class="brain"><span class="tag ${h.c}">${h.c === 'r' ? 'Peligro' : 'Fuera de rango'}</span><h3>${esc(h.t)}</h3>${h.d ? `<p>${esc(h.d)}</p>` : ''}${h.part ? piezaBtn(h.part) : ''}</div>`).join(''); if ($('x-more').dataset.s !== more) { $('x-more').dataset.s = more; $('x-more').innerHTML = more; }
   $('x-src').textContent = link ? (demoOn ? 'Datos simulados.' : 'En vivo.') : usaL() ? `Lectura pegada: ${lect.at || 'sin fecha'}. No es en vivo.` : ultL() ? `Lectura del ${fechaH(ultL().d)}. No es en vivo.` : ''; $('x-clear').hidden = !usaL();
+  $('x-copy').hidden = e === 'no' && !Object.keys(v).length; $('x-copy').textContent = link ? 'Copiar valores en vivo' : 'Copiar estos valores';
 }
 async function medir(which, btn) {
   if (!link) return toast('Conecta el adaptador primero.'); const l = link, S1 = ['ltft1', 'stft1', 'ltft2', 'stft2'], sum = [0, 0, 0, 0], txt = btn.textContent; let n = 0;
@@ -645,10 +648,64 @@ function mixUi() {
   $('x-mix').innerHTML = r ? `<div class="brain"><span class="tag ${r.c}">${mixD.demo ? 'Simulado' : 'Resultado'}</span><h3>${r.t}</h3><p>${r.d}</p><ul>${li(r.haz)}</ul>${r.part ? piezaBtn(r.part) : ''}</div>` : `<p>Listo. Falta medir ${mixD.lo ? 'a 2,500 rpm' : 'en ralentí'}.</p>`;
 }
 $('x-lo').onclick = e => medir('lo', e.target); $('x-hi').onclick = e => medir('hi', e.target);
-$('x-paste').onclick = () => { const r = Experto.leer($('x-txt').value, SIG); if (!r) return toast('No reconozco esa lectura. Cópiala con el botón Copiar lectura, en Inicio.'); lect = r; pegada = true; store.raw('lect', r);
+$('x-paste').onclick = () => { const r = Experto.leer($('x-txt').value, SIG); if (!r) return toast('No reconozco esa lectura. Cópiala con el botón Copiar valores en vivo, en Inicio.'); lect = r; pegada = true; store.raw('lect', r);
   const f = r.at.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})(?:,?\s+(\d{1,2}):(\d\d)(?::\d\d)?\s*([ap])?)?/i), p2 = x => String(x).padStart(2, '0'), h = f && (+(f[4] || 0) % (f[6] ? 12 : 24)) + (/p/i.test(f[6] || '') ? 12 : 0), d = f ? `${f[3]}-${p2(f[2])}-${p2(f[1])}T${p2(h)}:${f[5] || '00'}` : ahora(new Date());
   if (!/SIMULAD/i.test(r.txt)) guardaEsc('l-' + d.replace(/\D/g, ''), {d, c:r.c, v:Object.fromEntries(Object.entries(r.vals).filter(([k]) => Experto.S[k] || k === 'speed')), n:'Lectura pegada'}); if (r.vals.fuel > 0 && !/SIMULAD/i.test(r.txt)) { const t = new Date(d).getTime(); if (t > (store.get('niv', null)?.at || 0)) guardaNivel(r.vals.fuel, t); } $('x-txt').value = ''; experto(); scrollTo(0, 0); if (link) toast('Guardada. Se mostrará al desconectar.'); };
 $('x-clear').onclick = () => { lect = null; store.raw('lect', null); experto(); };
+
+/* Copiar y comparar */
+// Claude solo aparece donde de verdad se le puede preguntar.
+let iaLista = false; const conIA = () => Asistente.mode() !== 'no' || (!iaLista && !!window.claude?.use);
+const askBtn = () => `<button data-askm>${conIA() ? 'Preguntarle a Claude' : 'Copiar pregunta y valores'}</button>`;
+$('x-copy').onclick = () => {
+  if (link) return copyText(reading(), 'Valores en vivo copiados, sin tu VIN.');
+  const v = V0(), u = usaL() ? null : ultL(); copyText([`Lectura Cerebro Tahoe · ${u ? fechaH(u.d) : lect?.at || ''}`, 'Guardada, no en vivo.', ...Object.keys(SIG).filter(k => v[k] != null).map(k => `${SIG[k].name}: ${num(v[k], k)}`), u?.km ? `Odómetro: ${od(u.km)}` : ''].filter(Boolean).join('\n'), 'Última lectura copiada.');
+};
+$('x-cmp').onclick = () => { location.hash = '#comparar'; };
+let med = null, MED = 60; // medición en curso: junta cada valor que llega y al final guarda el promedio
+function toma(k, v) { if (med && v != null && k !== 'fs') { const s = med.s[k] ||= [0, 0]; s[0] += v; s[1]++; } }
+const LADO = {a:'antes', b:'después'}, cmps = () => Object.entries(store.get('cmp', {})).sort((x, y) => y[1].at - x[1].at);
+const guardaC = (id, c) => { const L = {...store.get('cmp', {})}; if (c) L[id] = c; else delete L[id]; store.set('cmp', L); cmpUi(); };
+const malC = () => vals.speed > 0 ? 'Hazlo estacionado.' : vals.rpm == null || vals.rpm < 400 || vals.rpm > 1000 ? 'Deja el motor encendido, en ralentí.' : vals.ect == null || vals.ect < 80 ? ut('El motor debe pasar de 80 °C.') : '';
+async function medirC(id, l) {
+  if (med) return toast('Ya hay una medición en curso.'); if (!link) return toast('Conecta el adaptador primero.'); if (demoOn) return toast('En la demostración no se guardan mediciones.');
+  let m = malC(); if (m) return toast(m); const L = link, mio = med = {s:{}}, p = $('c-prog'); p.hidden = false; p.scrollIntoView({block:'nearest'});
+  try {
+    for (let i = MED; i > 0 && !m; i--) { p.textContent = `Midiendo ${LADO[l]}: faltan ${i} segundos. No aceleres.`; await new Promise(r => setTimeout(r, 1000)); m = link !== L ? 'Se perdió la conexión.' : malC(); }
+    const v = Object.fromEntries(Object.entries(mio.s).map(([k, [t, n]]) => [k, +(t / n).toFixed(2)])), c = store.get('cmp', {})[id];
+    if (m || !c || v.rpm == null || v.ect == null) return toast(m ? m + ' No guardé la medición.' : 'La camioneta no dio suficientes datos.');
+    guardaC(id, {...c, [l]:[...c[l], {at:Date.now(), v, ...(odo() ? {km:Math.floor(odo())} : {})}].slice(-6)}); toast(`Medición de ${LADO[l]} guardada.`);
+  } finally { med = null; p.hidden = true; }
+}
+const valC = (x, u) => (u === 'ltft1' && x > 0 ? '+' : '') + num(x, u), fechaC = m => fechaH(ahora(new Date(m.at)));
+function textoC(c) {
+  const lista = L => L.map(m => fechaC(m) + (m.km ? `, ${od(m.km)}` : '')).join('; ') || 'sin medir', T = c.a.length && c.b.length, a = Comparar.medias(c.a), b = Comparar.medias(c.b), g = T ? Comparar.consumo(viajes(), c.a, c.b) : null;
+  return [`Antes y después · ${c.n}`, 'Chevrolet Tahoe 2016 5.3L. Promedios en ralentí.', `Antes: ${lista(c.a)}`, `Después: ${lista(c.b)}`, '', ...(T ? Comparar.filas(c.a, c.b, Experto).filter(f => /^mix/.test(f.k)).map(f => `${f.n}: ${valC(f.a, f.u)} → ${valC(f.b, f.u)} (${f.t})`) : []),
+    ...Object.keys(SIG).filter(k => a[k] != null || b[k] != null).map(k => `${SIG[k].name}: ${a[k] != null ? num(a[k], k) : '–'} → ${b[k] != null ? num(b[k], k) : '–'}`), g && !g.falta ? `Consumo en viajes: ${f1(ev(g.a.kml))} → ${f1(ev(g.b.kml))} ${eu()} (${g.t})` : '', ...(T ? Comparar.avisos(c.a, c.b, Experto).map(x => 'Ojo: ' + x) : [])].filter((x, i) => x || i === 4).join('\n');
+}
+function cmpUi() {
+  const L = cmps(), E = escs().filter(([, r]) => r.v && r.v.rpm != null && r.v.ect != null).slice(0, 20), ab = new Set([...document.querySelectorAll('#c-list details[open]')].map(d => d.dataset.c)), nuevo = !$('c-list').children.length;
+  $('c-list').innerHTML = L.map(([id, c], i) => {
+    const T = c.a.length && c.b.length, R = T ? Comparar.filas(c.a, c.b, Experto) : [], W = T ? Comparar.avisos(c.a, c.b, Experto) : [], g = T ? Comparar.consumo(viajes(), c.a, c.b) : null, pocas = c.a.length < 3 || c.b.length < 3;
+    const X = [...R, ...(g && !g.falta ? [{n:'Consumo en tus viajes', g, c:g.c, t:g.t}] : [])], orden = {v:0, a:0, n:1, i:2}, nom = f => (f.n || SIG[f.k].name), si = X.filter(f => f.c === 'v'), no = X.filter(f => f.c === 'a');
+    const h = !T ? c.a.length ? 'Falta medir después' : c.b.length ? 'Falta medir antes' : 'Empieza midiendo antes' : W.length ? 'No son comparables todavía' : si.length || no.length ? [si.length && `Mejoró: ${si.map(f => nom(f).split(',')[0] + (/^mix/.test(f.k) ? nom(f).match(/ banco \d/)[0] : '')).join(', ').toLowerCase()}`, no.length && `Empeoró: ${no.map(f => nom(f).split(',')[0] + (/^mix/.test(f.k) ? nom(f).match(/ banco \d/)[0] : '')).join(', ').toLowerCase()}`].filter(Boolean).join('. ') : 'Sin mejora ni daño que se note';
+    return `<details class="item" data-c="${esc(id)}"${ab.has(id) || nuevo && !i ? ' open' : ''}><summary><div class="sg"><h3>${esc(c.n)}</h3><p>${c.a.length} antes, ${c.b.length} después. ${h}.</p></div></summary>
+      ${W.length ? `<div class="brain"><span class="tag a">Repite la medición</span><ul>${li(W)}</ul></div>` : T && pocas ? '<p class="note">Todavía es un indicio, no una prueba. Con 3 mediciones de cada lado se distingue el efecto de la variación normal.</p>' : ''}
+      ${T ? `<table class="hv cmp"><thead><tr><th>Valor</th><th>Antes</th><th>Después</th></tr></thead><tbody>${X.sort((x, y) => orden[x.c] - orden[y.c]).map(f => `<tr><td>${esc(nom(f))}<br><span class="tag ${f.c === 'i' || W.length ? 'n' : f.c}">${W.length && f.c !== 'i' ? 'Cambió' : f.t}</span></td><td>${f.g ? `${f1(ev(g.a.kml))} ${eu()}` : valC(f.a, f.u)}</td><td>${f.g ? `${f1(ev(g.b.kml))} ${eu()}` : valC(f.b, f.u)}</td></tr>`).join('')}</tbody></table>${g?.falta ? `<p class="note">Consumo: faltan viajes medidos. Necesito ${dist(30)} de cada lado; llevas ${dist(g.a.km)} antes y ${dist(g.b.km)} después.</p>` : ''}` : ''}
+      ${['a', 'b'].map(l => c[l].length ? `<p class="note"><b>${l === 'a' ? 'Antes' : 'Después'}:</b> ${c[l].map(m => esc(fechaC(m)) + (m.km ? `, ${od(m.km)}` : '')).join('; ')}. <button class="small" data-cz="${l}">Quitar la última</button></p>` : '').join('')}
+      <div class="actions"><button data-cm="a">Medir antes</button><button data-cm="b">Medir después</button></div>
+      ${E.length ? `<label for="cs-${esc(id)}">O usa una lectura guardada</label><select id="cs-${esc(id)}">${E.map(([k, r]) => `<option value="${esc(k)}">${esc(fechaH(r.d))}${r.n ? ' · ' + esc(r.n) : ''}</option>`).join('')}</select><div class="actions"><button class="small" data-cu="a">Usar como antes</button><button class="small" data-cu="b">Usar como después</button></div>` : ''}
+      <div class="actions">${c.a.length || c.b.length ? '<button class="small" data-cc>Copiar antes y después</button>' : ''}<button class="small" data-cq>Quitar</button></div></details>`; }).join('');
+}
+$('c-list').onclick = e => {
+  const b = e.target.closest('button'), id = b?.closest('[data-c]')?.dataset.c, c = id && store.get('cmp', {})[id]; if (!c) return; const D = b.dataset;
+  if (D.cm) return medirC(id, D.cm); if ('cc' in D) return copyText(textoC(c), 'Antes y después copiado. Pégalo en tu chat con Claude.');
+  if (D.cz) return guardaC(id, {...c, [D.cz]:c[D.cz].slice(0, -1)});
+  if ('cq' in D) { if (!D.sure) { D.sure = 1; b.textContent = 'Toca otra vez para quitar'; return; } return guardaC(id, null); }
+  if (D.cu) { const r = store.get('esc', {})[$('cs-' + id).value]; if (!r) return; const at = new Date(r.d).getTime(); if ([...c.a, ...c.b].some(m => m.at === at)) return toast('Esa lectura ya está en la comparación.'); guardaC(id, {...c, [D.cu]:[...c[D.cu], {at, v:Object.fromEntries(Object.entries(r.v).filter(([k]) => SIG[k])), ...(r.km ? {km:r.km} : {})}].sort((x, y) => x.at - y.at).slice(-6)}); }
+};
+$('c-ideas').onclick = e => { if (e.target.matches('button')) $('c-n').value = e.target.textContent; };
+$('c-add').onclick = () => { const n = $('c-n').value.trim(); if (!n) return toast('Escribe qué vas a probar.'); const id = Date.now().toString(36); guardaC(id, {n, at:Date.now(), a:[], b:[]}); $('c-n').value = ''; $('c-form').open = false; const d = document.querySelector(`#c-list [data-c="${id}"]`); d.open = true; d.scrollIntoView({block:'nearest'}); };
 
 /* Manual */
 const PDF = KB.links.find(l => /Manual del propietario/.test(l[0]))[1];
@@ -660,10 +717,10 @@ async function buscar(q) {
   const mine = ++mq; mRe = () => buscar(q); $('m-out').innerHTML = '<p class="note">Buscando…</p>'; await Taller.cargar(); if (mine !== mq) return;
   const P = Taller.piezas(q), L = Taller.buscar(q, 6);
   $('m-out').innerHTML = P.map(pieza).join('') + (L.length ? `<h2>En el manual</h2>` + L.map(x => `<div class="item"><p>${esc(Taller.trozo(x.t, q))}…</p>${pageBtn(x.n)}</div>`).join('') : '')
-    + (P.length || L.length ? '' : '<p>No lo encontré. Prueba con el nombre de la pieza.</p>') + `<div class="actions"><button data-askm>Preguntarle a Claude</button></div>` + (Taller.hay() ? '' : `<p class="note">Aquí ves la guía de piezas. El manual completo por páginas está en tu página privada, o en el <a href="${PDF}" target="_blank" rel="noopener">PDF</a>.</p>`);
+    + (P.length || L.length ? '' : '<p>No lo encontré. Prueba con el nombre de la pieza.</p>') + `<div class="actions">${askBtn()}</div>` + (Taller.hay() ? '' : `<p class="note">Aquí ves la guía de piezas. El manual completo por páginas está en tu página privada, o en el <a href="${PDF}" target="_blank" rel="noopener">PDF</a>.</p>`);
 }
 function chips() { $('m-chips').innerHTML = ['compartimiento', 'purga', 'varilla', 'transmision', 'filtro', 'bujias', 'o2', 'fusibles', 'gato'].map(id => `<button class="small" data-pieza="${id}">${Taller.P.find(p => p.id === id).t}</button>`).join(''); }
-async function verPieza(id) { const p = Taller.P.find(x => x.id === id); if (!p) return; $('m-q').value = p.t; location.hash = '#manual'; const mine = ++mq; await Taller.cargar(); if (mine === mq) (mRe = () => { $('m-out').innerHTML = pieza(p) + '<div class="actions"><button data-askm>Preguntarle a Claude</button></div>'; })(); }
+async function verPieza(id) { const p = Taller.P.find(x => x.id === id); if (!p) return; $('m-q').value = p.t; location.hash = '#manual'; const mine = ++mq; await Taller.cargar(); if (mine === mq) (mRe = () => { $('m-out').innerHTML = pieza(p) + `<div class="actions">${askBtn()}</div>`; })(); }
 async function verPagina(n) {
   await Taller.cargar();
   if (!Taller.hay()) return dialog(`<h2>Manual, página ${n}</h2><p>Abre el PDF y ve a la página ${n + 1} del archivo, que es la ${n} impresa.</p><p><a href="${PDF}#page=${n + 1}" target="_blank" rel="noopener">Abrir el manual</a></p>` + closeBtn);
@@ -687,7 +744,7 @@ if (window.claude?.use) touched = Sync.start({store, claude:window.claude, onSta
   $('use').value = store.get('use', 's');
   repUi(); escUi(); if (!run) { chat = store.get('chat', []); aiUi(); }
   if (!$('maint').contains(document.activeElement)) maint();
-  $('umb').value = store.get('umb', 25); repUi(); gasUi(); fillsUi(); tripsUi(); paint();
+  $('umb').value = store.get('umb', 25); repUi(); gasUi(); fillsUi(); tripsUi(); cmpUi(); paint();
 }});
 
 /* Inicio: el estado de la camioneta en tres respuestas */
@@ -715,18 +772,18 @@ function inicio() {
 }
 
 /* Secciones: cinco abajo y, dentro de algunas, sus partes arriba */
-const SEC = [['Cerebro Tahoe', {tablero:'Inicio'}], ['Revisar', {avanzado:'Valores', escaner:'Códigos', sintomas:'Síntomas'}], ['Gasolina', {consumo:'Gasolina'}], ['Servicio', {mantenimiento:'Qué toca', aceite:'Aceite', historial:'Historial'}], ['Ayuda', {manual:'Manual', claude:'Claude', ficha:'Ficha'}]];
+const SEC = [['Cerebro Tahoe', {tablero:'Inicio'}], ['Revisar', {avanzado:'Valores', escaner:'Códigos', sintomas:'Síntomas', comparar:'Comparar'}], ['Gasolina', {consumo:'Gasolina'}], ['Servicio', {mantenimiento:'Qué toca', aceite:'Aceite', historial:'Historial'}], ['Ayuda', {manual:'Manual', claude:'Claude', ficha:'Ficha'}]];
 const V = SEC.flatMap(s => Object.keys(s[1]));
-function actual() { const h = location.hash.slice(1); return V.includes(h) ? h : 'tablero'; }
+function actual() { const h = location.hash.slice(1); return h === 'claude' && !conIA() ? 'manual' : V.includes(h) ? h : 'tablero'; }
 function route() {
-  const h = actual(), i = SEC.findIndex(s => h in s[1]), P = Object.entries(SEC[i][1]); V.forEach(v => { $('v-' + v).hidden = v !== h; });
+  const h = actual(), i = SEC.findIndex(s => h in s[1]), P = Object.entries(SEC[i][1]).filter(([v]) => v !== 'claude' || conIA()); V.forEach(v => { $('v-' + v).hidden = v !== h; });
   $('titulo').textContent = SEC[i][0];
   [...$('tabs').children].forEach((a, k) => k === i ? a.setAttribute('aria-current', P.length > 1 ? 'true' : 'page') : a.removeAttribute('aria-current'));
   $('sub').hidden = P.length < 2; $('sub').innerHTML = P.map(([v, t]) => `<a href="#${v}"${v === h ? ' aria-current="page"' : ''}>${t}</a>`).join('');
 }
 let abrir = null; // lo que un atajo de Inicio debe dejar abierto al llegar
 $('v-tablero').addEventListener('click', e => { const a = e.target.closest('[data-abre]'); if (a) abrir = a.dataset.abre; });
-addEventListener('hashchange', () => { route(); if (actual() === 'aceite') aceiteUi(); scrollTo(0, 0); paint(); if (abrir) { const d = $(abrir); abrir = null; d.open = true; d.scrollIntoView({block:'start'}); } });
+addEventListener('hashchange', () => { route(); if (actual() === 'aceite') aceiteUi(); if (actual() === 'comparar') cmpUi(); scrollTo(0, 0); paint(); if (abrir) { const d = $(abrir); abrir = null; d.open = true; d.scrollIntoView({block:'start'}); } });
 navigator.storage?.persist?.().catch(() => {}); // pide al navegador no borrar lo guardado
-chips(); openTrip(); route(); intro(); state(); unidades(imperial); aiUi(); Asistente.ready.then(aiUi);
+chips(); openTrip(); route(); intro(); state(); unidades(imperial); aiUi(); cmpUi(); Asistente.ready.then(() => { iaLista = true; aiUi(); route(); if (last) renderScan(); });
 }

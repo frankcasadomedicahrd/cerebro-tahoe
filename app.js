@@ -34,16 +34,19 @@ function show(k) {
   const v = vals[k], s = SIG[k]; if (v == null) return ['–', conv(0, s.u)[1]];
   const [n, u] = conv(v, s.u); return [dec(n, u, s.d ?? 0), u];
 }
+const arco = (a, b, r) => { const pt = f => { const g = (-225 + 270 * f) * Math.PI / 180; return `${(100 + r * Math.cos(g)).toFixed(1)} ${(100 + r * Math.sin(g)).toFixed(1)}`; }; return `M${pt(a)}A${r} ${r} 0 ${b - a > .667 ? 1 : 0} 1 ${pt(b)}`; };
 function dial([k, lo, hi, red]) {
-  const v = vals[k], pt = (f, r) => { const a = (-225 + 270 * f) * Math.PI / 180; return [(100 + r * Math.cos(a)).toFixed(1), (100 + r * Math.sin(a)).toFixed(1)]; };
-  const arc = (a, b, r) => `M${pt(a, r)}A${r} ${r} 0 ${b - a > .667 ? 1 : 0} 1 ${pt(b, r)}`;
-  const f = v == null ? 0 : Math.min(1, Math.max(0, (v - lo) / (hi - lo))), rf = (red - lo) / (hi - lo);
-  let t = ''; for (let i = 0; i <= 10; i++) t += `<path d="M${pt(i / 10, 88)}L${pt(i / 10, i % 5 ? 81 : 76)}" stroke="var(--dink)" stroke-width="${i % 5 ? 1.5 : 3}"/>`;
-  const [n, u] = show(k), [x, y] = pt(f, 70);
-  return `<svg viewBox="0 0 200 200" role="img" aria-label="${SIG[k].name}: ${n} ${u}"><circle cx="100" cy="100" r="98" fill="var(--dial)"/>${rf < 1 ? `<path d="${arc(rf, 1, 88)}" fill="none" stroke="#c4161c" stroke-width="6"/>` : ''}${t}<path d="M100 100L${x} ${y}" stroke="#d3161d" stroke-width="5" stroke-linecap="round"/><circle cx="100" cy="100" r="9" fill="var(--dink)"/><g text-anchor="middle" fill="var(--dink)"><text x="100" y="146" font-size="34" class="num">${n}</text><text x="100" y="163" font-size="14">${u}</text><text x="100" y="183" font-size="13">${SIG[k].name}</text></g></svg>`;
+  const rf = (red - lo) / (hi - lo); let t = '';
+  for (let i = 0; i <= 10; i++) t += `<path d="M100 ${i % 5 ? 21 : 26}V14" stroke="var(--dink)" stroke-width="${i % 5 ? 1.5 : 3}" transform="rotate(${-135 + 27 * i} 100 100)"/>`;
+  return `<svg viewBox="0 0 200 200" role="img"><circle cx="100" cy="100" r="98" fill="var(--dial)"/><path class="va" pathLength="100" d="${arco(0, 1, 92)}"/>${rf < 1 ? `<path d="${arco(rf, 1, 92)}" fill="none" stroke="#c4161c" stroke-width="6"/>` : ''}${t}<g class="aguja"><path d="M100 100V30" stroke="#d3161d" stroke-width="5" stroke-linecap="round"/></g><circle cx="100" cy="100" r="9" fill="var(--dink)"/><g text-anchor="middle" fill="var(--dink)"><text x="100" y="146" font-size="36" class="num"></text><text x="100" y="163" font-size="14"></text><text x="100" y="183" font-size="14">${SIG[k].name}</text></g></svg>`;
+}
+function agujas() {
+  const D = $('dials'); if (D.hidden) { D.innerHTML = ''; return; }
+  if (!D.children.length) { D.innerHTML = DIALS.map(d => `<div class="dial">${dial(d)}</div>`).join(''); D.getBoundingClientRect(); } // parte de cero y sube hasta el valor
+  DIALS.forEach(([k, lo, hi], i) => { const v = vals[k], f = v == null ? 0 : Math.min(1, Math.max(0, (v - lo) / (hi - lo))), [n, u] = show(k), e = D.children[i].firstChild, T = e.querySelectorAll('text'); e.setAttribute('aria-label', `${SIG[k].name}: ${n} ${u}`); T[0].textContent = n; T[1].textContent = u; e.querySelector('.aguja').style.transform = `rotate(${(-135 + 270 * f).toFixed(1)}deg)`; e.querySelector('.va').style.strokeDasharray = `${(f * 100).toFixed(1)} 200`; });
 }
 function paint() {
-  $('dials').hidden = $('vivo').hidden = !link; $('dials').innerHTML = DIALS.map(d => `<div class="dial">${dial(d)}</div>`).join('');
+  $('dials').hidden = $('vivo').hidden = !link; agujas();
   $('tiles').innerHTML = TILES.filter(k => !link || link.has(k)).map(k => { const [n, u] = show(k); return `<div class="tile"><span>${SIG[k].name}${SIG[k].exp ? ' (GM)' : ''}</span><div class="num">${n} <small>${u}</small></div></div>`; }).join('');
   if (!$('v-consumo').hidden) eco();
   if (!$('v-avanzado').hidden) experto();
@@ -55,7 +58,7 @@ function paint() {
 }
 const cx = t => { $('connect').textContent = t; $('connect2').textContent = t === 'Conectar' ? 'Conectar el adaptador' : t; };
 function state(msg) {
-  $('status').textContent = msg || 'Sin conectar'; document.body.classList.toggle('on', !!link); cx(link ? 'Desconectar' : 'Conectar'); $('connect').disabled = false;
+  $('status').textContent = msg || 'Sin conectar'; if (link && !document.body.classList.contains('on') && actual() === 'tablero') scrollTo(0, 0); document.body.classList.toggle('on', !!link); cx(link ? 'Desconectar' : 'Conectar'); $('connect').disabled = false;
   $('start').hidden = !!link; $('otro').hidden = !Transports.puedeVolver(); $('simbar').hidden = !(link && demoOn);
 }
 function toast(m) { const d = document.createElement('div'); d.className = 'toast'; d.setAttribute('role', 'status'); d.textContent = m; document.body.append(d); setTimeout(() => d.remove(), 5000); }
@@ -287,12 +290,18 @@ const huellaR = () => Huella.analiza(Object.values(store.get('hue', {})), store.
 function huellaMas(r) { const M = Huella.guarda(store.get('hue', {}), Date.now().toString(36), {at:Date.now(), ...r, ...(odo() ? {km:Math.floor(odo())} : {})}); if (M) { store.set('hue', M); huellaUi(); } }
 const cambios = () => huellaR().filter(r => r.c === 'a');
 const cambioT = r => `${hn(r.k)}: siempre da ${hv(r.m, r.k)} y ahora ${hv(r.ahora, r.k)}`;
+// Línea de un valor en el tiempo sobre la franja de su normal.
+function linea(r, M) {
+  const P = M.filter(x => x.e === r.e && Number.isFinite(x.v?.[r.k])).sort((a, b) => a.at - b.at).slice(-20).map(x => x.v[r.k]); if (P.length < 3) return '';
+  const B = r.m == null ? [] : [r.m - r.tol, r.m + r.tol], lo = Math.min(...P, ...B), hi = Math.max(...P, ...B), y = v => (hi > lo ? 25 - (v - lo) / (hi - lo) * 22 : 14).toFixed(1);
+  return `<svg class="lin" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true">${B.length ? `<rect width="100" y="${y(B[1])}" height="${(y(B[0]) - y(B[1])).toFixed(1)}"/>` : ''}<polyline class="${r.c === 'a' ? 'a' : ''}" points="${P.map((v, i) => `${(i / (P.length - 1) * 100).toFixed(1)},${y(v)}`).join(' ')}"/></svg>`;
+}
 function huellaUi() {
   const R = huellaR(), A = R.filter(r => r.c === 'a'), n = Math.max(0, ...R.map(r => r.n)), M = Object.values(store.get('hue', {}));
   pon('huella', `<p>Cada vez que conectas, la app guarda sola cómo está la Tahoe recién encendida, en ralentí caliente y en marcha. Así aprende tu normal y avisa si algo se aparta, aunque siga en rango.</p>`
     + A.map(r => { const s = Experto.S[r.k]?.[r.d]?.[1]?.[0]; return `<div class="brain"><span class="tag a">Cambió</span><h3>${cambioT(r)}</h3><p>${Huella.E[r.e].t}. Desde el ${dia(ahora(new Date(r.de)).slice(0, 10))}.${s ? ' ' + esc(ut(s)) : ''}</p><button class="small" data-hnor="${r.e}-${r.k}">Ya lo revisé: este es el nuevo normal</button></div>`; }).join('')
     + (!M.length ? '<p class="brain">Todavía no hay registros. Conéctate y deja la Tahoe un par de minutos en ralentí, ya caliente.</p>' : n < Huella.MIN ? `<p class="brain">Aprendiendo tu normal: ${n} de ${Huella.MIN} registros. Se guarda uno por conexión.</p>` : A.length ? '' : '<p class="brain">Todo sigue como siempre en esta Tahoe.</p>')
-    + Object.entries(Huella.E).map(([e, x]) => { const L = R.filter(r => r.e === e); return L.length ? `<details class="sec" data-hu="${e}"${document.querySelector(`#huella [data-hu=${e}]`)?.open ? ' open' : ''}><summary><h2>${x.t}</h2><span class="tag">${Math.max(...L.map(r => r.n))}</span></summary><table class="hv"><thead><tr><th>Valor</th><th>Tu normal</th><th>Último</th></tr></thead><tbody>${L.map(r => `<tr><td>${hn(r.k)}</td><td>${r.m == null ? 'aprendiendo' : hv(r.m, r.k)}</td><td><span class="tag ${r.c === 'a' ? 'a' : ''}">${hv(r.ult, r.k)}</span></td></tr>`).join('')}</tbody></table></details>` : ''; }).join(''));
+    + Object.entries(Huella.E).map(([e, x]) => { const L = R.filter(r => r.e === e); return L.length ? `<details class="sec" data-hu="${e}"${document.querySelector(`#huella [data-hu=${e}]`)?.open ? ' open' : ''}><summary><h2>${x.t}</h2><span class="tag">${Math.max(...L.map(r => r.n))}</span></summary><table class="hv"><thead><tr><th>Valor</th><th>Tu normal</th><th>Último</th></tr></thead><tbody>${L.map(r => `<tr><td>${hn(r.k)}${linea(r, M)}</td><td>${r.m == null ? 'aprendiendo' : hv(r.m, r.k)}</td><td><span class="tag ${r.c === 'a' ? 'a' : ''}">${hv(r.ult, r.k)}</span></td></tr>`).join('')}</tbody></table></details>` : ''; }).join(''));
 }
 $('huella').onclick = e => { const k = e.target.dataset.hnor; if (!k) return; store.set('hui', {...store.get('hui', {}), [k]:Date.now()}); huellaUi(); paint(); toast('Listo. Aprendo el nuevo normal desde hoy.'); };
 
@@ -564,6 +573,7 @@ const pon = (id, h) => { if ($(id).dataset.h !== h) { $(id).dataset.h = h; $(id)
 function tanqueUi() {
   const a = autonomia(), R = demoOn ? [] : rutas();
   pon('tanque', !a ? '<p>Conecta el adaptador en el carro: el nivel del tanque se lee solo.</p>' : `<div class="brain"><span class="tag ${a.km <= 0 ? 'a' : 'v'}">${Math.round(a.p)}% · ${f1(a.gal)} galones</span><h3>${a.km <= 0 ? `Ya bajó de ${ESCALA[a.u]} de tanque: echa gasolina` : `Te quedan unos ${od(a.km)} hasta ${ESCALA[a.u]} de tanque`}</h3>
+    <div class="uso tanq" role="img" aria-label="Tanque al ${Math.round(a.p)}%. Marca de aviso en ${ESCALA[a.u]}"><i class="${a.km <= 0 ? 'a' : ''}" style="width:${Math.round(a.p)}%"></i><s style="left:${a.u}%"></s></div>
     ${a.r && a.km > 0 ? `<p>Andas unos ${od(a.r)} al día: te tocaría echar ${cuando(a.dias)}.</p>` : a.km > 0 && !demoOn ? '<p>Para darte una fecha necesito el odómetro en dos días separados por una semana o más.</p>' : ''}
     <p>Hasta vaciarlo serían unos ${od(a.total)}. No llegues ahí: la gasolina también enfría la bomba.</p>${a.km > 0 ? R.slice(0, 3).map(r => `<p>${esc(r.r)}: te alcanza para ${Math.floor(a.gal * (a.p - a.u) / a.p * G * r.kml / r.km)} viajes.</p>`).join('') : ''}
     <p class="note">${a.vivo ? 'Nivel leído del sensor.' : `Último nivel conocido, ${dia(ahora(new Date(a.at)).slice(0, 10))}, menos lo recorrido.`} Calculado con ${a.b.t}: ${f1(ev(a.b.kml))} ${eu()}.</p></div>`);
@@ -591,7 +601,7 @@ function eco() {
   const cell = (n, a, b) => `<div><span>${n}</span><div class="num">${a}</div><small>${b}</small></div>`;
   $('eco').innerHTML = (link ? cell('Ahora', ...now) : '') + (link || t ? cell('Este viaje', t ? f1(ev(t)) : '–', eu()) : '') + cell('En la bomba', real ? f1(ev(real.kml)) : '–', real ? `${eu()}${real.err >= .05 ? ` ±${Math.round(real.err * 100)}%` : ''}, ${real.n} ${real.n > 1 ? 'tanqueos' : 'tanqueo'}` : 'faltan tanqueos');
   const best = t || real?.kml, lo = ev(4.5), hi = ev(12), px = k => Math.min(100, Math.max(0, (ev(k) - lo) / (hi - lo) * 100)), E = Fuel.EPA, c = Fuel.kml(E.city), h = Fuel.kml(E.hwy);
-  $('ecobar').innerHTML = `<div class="bar" role="img" aria-label="Referencia oficial: ${f1(ev(c), 0)} en ciudad a ${f1(ev(h), 0)} en carretera ${eu()}"><i style="left:${px(c)}%;width:${px(h) - px(c)}%"></i>${best ? `<b style="left:${px(best)}%"></b>` : ''}</div><p>Oficial EPA para tu modelo: ${f1(ev(c), 0)} ${eu()} en ciudad y ${f1(ev(h), 0)} en carretera.${best ? ' La marca es tu ' + (t ? 'viaje' : 'promedio en la bomba') + '.' : ''}</p>`;
+  pon('ecobar', `<div class="bar" role="img" aria-label="Referencia oficial: ${f1(ev(c), 0)} en ciudad a ${f1(ev(h), 0)} en carretera ${eu()}"><i style="left:${px(c)}%;width:${px(h) - px(c)}%"></i>${best ? `<b style="left:${px(best)}%"></b>` : ''}</div><p>Oficial EPA para tu modelo: ${f1(ev(c), 0)} ${eu()} en ciudad y ${f1(ev(h), 0)} en carretera.${best ? ' La marca es tu ' + (t ? 'viaje' : 'promedio en la bomba') + '.' : ''}</p>`);
   $('econote').textContent = d.km > 0.3 ? `${dist(d.km)} en ${Math.round(d.s / 60)} min · ${f1(d.L * cal() / G, 2)} galones · ${rd(cost(d.L * cal()))}${t && !imperial ? ` · ${f1(100 / t)} L/100 km` : ''}${Math.abs(cal() - 1) > .001 ? ' · corregido con tus tanqueos' : ' · estimado, sin calibrar'}` : 'Conecta el adaptador y maneja: el viaje se mide solo. No mires el teléfono mientras conduces.';
   if (link && l0(link) === false) $('econote').textContent = 'Tu vehículo no entrega el flujo de aire, así que no puedo medir el consumo en vivo. Usa los tanqueos.';
   tanqueUi();
@@ -633,6 +643,8 @@ $('umb').onchange = e => { store.set('umb', +e.target.value); paint(); };
 $('newtrip').onclick = () => { if (demoOn) return toast('En la demostración no se guardan viajes.'); flush(); archive(trip.d); trip = new Fuel.Trip(); saveTrip(); tripsUi(); paint(); };
 function tripsUi() {
   const T = viajes(), R = rutas(), open = new Set([...document.querySelectorAll('#trips details[open]')].map(x => x.dataset.t));
+  const B = T.filter(t => t.L > 0 && t.km > 1).slice(0, 8).reverse(), mx = Math.max(...B.map(t => t.km / t.L));
+  pon('viajesg', B.length < 2 ? '' : `<h3>Tus últimos ${B.length} viajes, en ${eu()}</h3><div class="cols">${B.map(t => { const k = t.km / t.L, d = new Date(t.at); return `<div><span>${f1(ev(k))}</span><div><i style="height:${(k / mx * 100).toFixed(1)}%"></i></div><small>${d.getDate()}/${d.getMonth() + 1}</small></div>`; }).join('')}</div>`);
   $('rutas').innerHTML = R.length ? '<h3>Tus rutas</h3><table><tbody>' + R.map(r => `<tr><td>${esc(r.r)}<br>${r.n} ${r.n > 1 ? 'viajes' : 'viaje'} de ${dist(r.km)}</td><td><b>${f1(ev(r.kml))} ${eu()}</b><br>${rd(cost(r.L))} por viaje</td></tr>`).join('') + '</tbody></table>' : '';
   $('trips').innerHTML = T.length ? T.slice(0, 15).map(t => {
     const k = t.L > 0 ? t.km / t.L : 0, m = R.find(r => r.r === t.r), H = t.s ? Fuel.habitos(t) : [], x = m && m.n > 1 && k ? (k / m.kml - 1) * 100 : null, C = R.filter(r => r.r !== t.r).sort((a, b) => Math.abs(a.km - t.km) - Math.abs(b.km - t.km)).slice(0, 3);
@@ -949,11 +961,22 @@ if (window.claude?.use) touched = Sync.start({store, claude:window.claude, onSta
 
 /* Inicio: el estado de la camioneta en tres respuestas */
 function tarjeta(id, c, tag, t, s, href) {
-  const e = $(id), q = x => e.querySelector(x); if (e.dataset.h === [c, tag, t, s] + '') return; e.dataset.h = [c, tag, t, s] + '';
+  const e = $(id), q = x => e.querySelector(':scope > ' + x) || e.querySelector(':scope > .cl ' + x); if (e.dataset.h === [c, tag, t, s] + '') return; e.dataset.h = [c, tag, t, s] + '';
   q('b').textContent = t; q('.cs').textContent = s; q('.tag').textContent = tag; q('.tag').className = 'tag ' + c; if (href) e.href = href;
 }
+// Aro de una tarjeta: null lo quita. El color dice si hay que atenderlo.
+function aro(id, p, c, t) {
+  const e = $(id).querySelector('.aro'); e.hidden = p == null; if (p == null) return; const q = Math.round(Math.min(100, Math.max(0, p)));
+  if (!e.firstChild) { e.innerHTML = '<svg viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="31"/><circle class="va" pathLength="100" cx="36" cy="36" r="31"/></svg><b></b><small></small>'; e.getBoundingClientRect(); }
+  e.className = 'aro ' + c; e.querySelector('.va').style.strokeDasharray = `${q} 200`; e.querySelector('b').textContent = q + '%'; e.querySelector('small').textContent = t;
+}
+function vidaAceite() { const g = store.get('log', {}).aceite, r = aceites()[0]?.[1], U = g && (!r || g.d >= r.d) ? g : r, m = KB.maint.find(x => x.id === 'aceite'); if (!U?.km || !odo()) return null; const s = due(m, U), t = topeKm(m, U); return s.c === 'r' ? {p:0, c:'r'} : {p:(t - Math.max(U.km, odo())) / (t - U.km) * 100, c:s.c}; }
+function puntos(v) {
+  const L = Experto.ORDEN.filter(k => v[k] != null).map(k => juz(k, v)).filter(j => j.c !== 'n' || j.tol).map(j => j.tol ? 't' : j.c).sort((a, b) => 'rat v'.indexOf(a) - 'rat v'.indexOf(b)), f = L.filter(c => c === 'a' || c === 'r').length;
+  pon('i-pts', L.length ? `<span class="pts" aria-hidden="true">${L.map((c, i) => `<i class="${c}" style="--i:${i}"></i>`).join('')}</span><span class="cs">${f ? `${f} de ${L.length} valores fuera de rango` : `${L.length} valores medidos, ninguno para atender`}</span>` : '');
+}
 function inicio() {
-  const E = escs(), u = ultL(), sc = E.find(([, r]) => r.c)?.[1], v = link ? vals : u?.v || {}, e = Experto.estado(v), H = hall(v)[0];
+  const E = escs(), u = ultL(), sc = E.find(([, r]) => r.c)?.[1], v = link ? vals : u?.v || {}, e = Experto.estado(v), H = hall(v)[0]; puntos(v);
   const C = demoOn ? codesNow() : sc ? todos(sc.c) : [], de = link ? demoOn ? 'Datos simulados' : 'En vivo' : u ? `Lectura del ${fechaH(u.d)}` : '';
   if (H?.c === 'r') tarjeta('i-motor', 'r', 'Peligro', H.t, de, '#avanzado');
   else if (C.length) tarjeta('i-motor', 'a', 'Revisar', C.length === 1 ? `Código ${C[0]}` : `${C.length} códigos de falla`, demoOn ? 'Datos simulados' : `Escaneo del ${fechaH(sc.d)}`, '#escaner');
@@ -965,6 +988,7 @@ function inicio() {
   const a = autonomia();
   if (!a) tarjeta('i-gas', 'n', '', 'Falta el nivel del tanque', 'Conecta el adaptador: se lee solo.');
   else tarjeta('i-gas', a.km <= 0 ? 'a' : 'v', Math.round(a.p) + '%', a.km <= 0 ? 'Echa gasolina' : `Quedan unos ${od(a.km)}`, a.km <= 0 ? `Ya bajó de ${ESCALA[a.u]} de tanque.` : `Hasta ${ESCALA[a.u]} de tanque.${a.r ? ` Te toca ${cuando(a.dias)}.` : ''}`);
+  aro('i-gas', a ? a.p : null, a?.km <= 0 ? 'a' : 'v', 'tanque'); const va = vidaAceite(); aro('i-serv', va && va.p, va?.c, 'aceite');
   const log = store.get('log', {}), M = KB.maint.map(m => ({m, s:due(m, log[m.id])})).sort((x, y) => x.s.o - y.s.o), T = M.filter(x => x.s.o <= 1), V = T.filter(x => x.s.o === 0), n = M[0];
   if (!odo()) tarjeta('i-serv', 'n', '', 'Falta el odómetro', 'Escríbelo para saber qué piezas tocan.');
   else if (V.length) tarjeta('i-serv', 'r', 'Vencido', V[0].m.t, `${T.length > 1 ? `Y ${T.length - 1} más por atender. ` : ''}Vas por ${od(odo())}.`);
@@ -977,10 +1001,10 @@ const SEC = [['Tahoe LTZ', {tablero:'Estado', viaje:'Antes de viajar'}], ['Revis
 const V = SEC.flatMap(s => Object.keys(s[1]));
 function actual() { const h = location.hash.slice(1); return h === 'claude' && !conIA() ? 'manual' : V.includes(h) ? h : 'tablero'; }
 function route() {
-  const h = actual(), i = SEC.findIndex(s => h in s[1]), P = Object.entries(SEC[i][1]).filter(([v]) => v !== 'claude' || conIA()); V.forEach(v => { $('v-' + v).hidden = v !== h; });
+  const h = actual(), i = SEC.findIndex(s => h in s[1]), P = Object.entries(SEC[i][1]).filter(([v]) => v !== 'claude' || conIA()); V.forEach(v => { $('v-' + v).hidden = v !== h; }); document.body.dataset.v = h;
   $('titulo').textContent = SEC[i][0];
   [...$('tabs').children].forEach((a, k) => k === i ? a.setAttribute('aria-current', P.length > 1 ? 'true' : 'page') : a.removeAttribute('aria-current'));
-  $('sub').hidden = P.length < 2; $('sub').innerHTML = P.map(([v, t]) => `<a href="#${v}"${v === h ? ' aria-current="page"' : ''}>${t}</a>`).join('');
+  $('sub').hidden = P.length < 2; pon('sub', P.map(([v, t]) => `<a href="#${v}">${t}</a>`).join('')); [...$('sub').children].forEach((a, k) => P[k][0] === h ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
 }
 let abrir = null; // lo que un atajo de Inicio debe dejar abierto al llegar
 $('v-tablero').addEventListener('click', e => { const a = e.target.closest('[data-abre]'); if (a) abrir = a.dataset.abre; });

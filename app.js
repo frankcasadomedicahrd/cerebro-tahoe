@@ -57,14 +57,14 @@ function paint() {
   if ($('alerts').innerHTML !== h) $('alerts').innerHTML = h; // evita repetir el aviso a lectores de pantalla
 }
 const cx = t => { $('connect').textContent = t; $('connect2').textContent = t === 'Conectar' ? 'Conectar el adaptador' : t; };
-function state(msg) {
+function state(msg) { $('vi-prev').hidden = !!link;
   $('status').textContent = msg || 'Sin conectar'; if (link && !document.body.classList.contains('on') && actual() === 'tablero') scrollTo(0, 0); document.body.classList.toggle('on', !!link); cx(link ? 'Desconectar' : 'Conectar'); $('connect').disabled = false;
   $('start').hidden = !!link; $('otro').hidden = !Transports.puedeVolver(); $('simbar').hidden = !(link && demoOn);
 }
 function toast(m) { const d = document.createElement('div'); d.className = 'toast'; d.setAttribute('role', 'status'); d.textContent = m; document.body.append(d); setTimeout(() => d.remove(), 5000); }
 
 let steps = [], stepAt = 0, busyIo = null;
-const step = t => { steps.push(((Date.now() - stepAt) / 1000).toFixed(1) + ' s  ' + t); $('startmsg').textContent = t + '…'; diag(); };
+const step = t => { steps.push(((Date.now() - stepAt) / 1000).toFixed(1) + ' s  ' + t); $('startmsg').textContent = t + '…'; if (visPend) $('vi-msg').textContent = t + '…'; diag(); };
 function diag(err) {
   if (err) steps.push(((Date.now() - stepAt) / 1000).toFixed(1) + ' s  FALLO: ' + err);
   $('diag').hidden = !steps.length; $('diagout').textContent = steps.join('\n'); touched.diag?.(steps.join('\n'));
@@ -78,7 +78,7 @@ async function start(io, demo) {
     const id = await l.init();
     if (session !== me) { io.close(); return; }
     busyIo = null; if (!demo) { step('Conectado: ' + id); const g = Transports.elegido(); if (g) store.set('ble', g); }
-    link = l; demoOn = demo; vals = {}; seen = {}; dur = {}; leida = {}; hist = {}; fase = null; tocado = {}; ultPito = 0; capta = new Huella.Captura(); vela(); last = null; nivS = sube = null; golpe = null; renderScan(); openTrip(); state(demo ? 'Demostración' : 'Conectado'); paint(); if (!demo) readOdo(l); loop(l);
+    link = l; demoOn = demo; vals = {}; seen = {}; dur = {}; leida = {}; hist = {}; fase = null; tocado = {}; ultPito = 0; capta = new Huella.Captura(); vela(); last = null; nivS = sube = null; golpe = null; renderScan(); openTrip(); state(demo ? 'Demostración' : 'Conectado'); paint(); if (!demo) readOdo(l); loop(l); if (visPend) { visPend = false; if (!demo) visita(); }
   } catch (e) { l.closed = true; try { io.close(); } catch {} if (session === me) { busyIo = null; if (!demo) diag(e.message); state(); intro(e.message); } }
 }
 function disconnect() { session++; if (link && !demoOn) flush(); if (link) { link.closed = true; link.io.close(); } link = null; duerme(); nivS = sube = null; vals = {}; if (demoOn) { last = null; renderScan(); } demoOn = false; openTrip(); state(); paint(); }
@@ -95,7 +95,9 @@ async function loop(l) {
   }
 }
 const apple = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+let visPend = false;
 function intro(m) {
+  if (visPend && m) { $('vi-msg').textContent = m; if (!pend) visPend = false; }
   $('startmsg').textContent = m || (Transports.isAndroidApp() ? 'Enchufa el adaptador bajo el volante, pon el encendido en ON y pulsa Conectar.'
     : apple ? Transports.hasWebBt() ? 'Enchufa el adaptador bajo el volante, pon el encendido en ON y pulsa Conectar. Debe ser Bluetooth LE.' : 'Safari no permite leer el adaptador. Prueba a abrir esta página en Bluefy, un navegador gratuito con Bluetooth. Todo lo demás funciona aquí.' : Transports.hasWebBt() ? 'Esta versión web puede no tener permiso para usar Bluetooth. La app Android se conecta directo al adaptador.' : 'Este navegador no puede usar Bluetooth. La guía funciona completa; para datos en vivo usa la app Android.');
 }
@@ -233,7 +235,7 @@ $('eschist').onclick = e => { const b = e.target, id = b.dataset.escq; if (!id) 
 $('scan').onclick = () => doScan();
 $('clear').onclick = () => { if (!link) return toast('Conecta primero el adaptador.'); dialog('<h2>¿Borrar los códigos?</h2><p>Hazlo con el encendido en ON y el motor apagado. Copia antes el informe.</p><p>Borrar no repara nada: apaga la luz, elimina los datos que ayudan a diagnosticar y reinicia los monitores de emisiones. Si la falla sigue, el código volverá.</p><p class="actions"><button id="yes">Borrar</button>' + closeBtn + '</p>');
   $('yes').onclick = async () => { $('dlg').close(); const l = link; if (!l) return;
-    try { const ok = await lock(async () => { const rpm = await l.read('rpm'); if (!demoOn && rpm !== 0) throw Error(rpm == null ? 'No pude confirmar que el motor esté apagado. No borré nada.' : 'Apaga el motor y deja el encendido en ON. No borré nada.'); return l.clear(); });
+    try { const ok = await lock(async () => { const rpm = await l.read('rpm'); if (!demoOn && rpm !== 0) throw Error(rpm == null ? 'No pude confirmar que el motor esté apagado. No borré nada.' : 'Apaga el motor y deja el encendido en ON. No borré nada.'); return l.clear(); }); if (ok && !demoOn && link === l) { vals.dist = 0; ancla(); }
       toast(ok ? 'Códigos borrados. Escaneando de nuevo.' : 'El vehículo no confirmó el borrado.'); doScan(ok ? 'Después de borrar códigos' : ''); } catch (e) { toast(e.message); } }; };
 const extrasTxt = x => !x ? [] : [x.m && Object.keys(x.m).length ? 'Fallas por cilindro (este recorrido, promedio de 10): ' + Object.entries(x.m).map(([c, [n, a]]) => `${c}: ${n ?? '–'}, ${a ?? '–'}`).join('; ') : '', x.k?.length ? 'Catalizadores: ' + catal(x.k).map(k => `banco ${k.b} ${k.t.toLowerCase()}${k.pct != null ? ` (${k.pct}% del límite)` : ''}`).join('; ') : '', x.f ? `Cuando saltó ${x.f.code}: ` + Object.keys(x.f.v).filter(k => SIG[k]).map(k => `${SIG[k].name} ${num(x.f.v[k], k)}`).join('; ') : ''].filter(Boolean);
 function report() {
@@ -305,7 +307,7 @@ function huellaUi() {
 }
 $('huella').onclick = e => { const k = e.target.dataset.hnor; if (!k) return; store.set('hui', {...store.get('hui', {}), [k]:Date.now()}); huellaUi(); paint(); toast('Listo. Aprendo el nuevo normal desde hoy.'); };
 
-/* Chequeo antes de viajar */
+/* Puesta al día y lista para revisar a mano */
 const MANO = [['Gomas', 'Presión según la etiqueta de la puerta, sin cortes ni bultos. También la de repuesto.'], ['Aceite', 'Varilla entre las dos marcas, con el motor apagado unos minutos.'], ['Refrigerante', 'Nivel del tanque en su marca. Ábrelo solo en frío.'], ['Frenos', 'Pedal firme, sin chirrido ni vibración al frenar suave.'], ['Luces', 'Altas, bajas, frenos, direccionales y reversa.'], ['Debajo', 'Sin charcos ni goteo fresco donde estuvo parada.'], ['Brazos superiores delanteros', 'Sin grietas ni ruedas inclinadas. Algunas Tahoe 2016 tienen el recall 16V256 por esa soldadura: si no sabes si la tuya está incluida, confírmalo con tu chasis.'], ['A bordo', 'Gato, llave de ruedas, triángulos, cables, agua y papeles.']];
 $('vi-mano').innerHTML = MANO.map(([t, d], i) => `<label class="check"><input type="checkbox" data-mano="${i}"><span><b>${t}.</b> ${d}</span></label>`).join('');
 const manoN = () => { const n = document.querySelectorAll('[data-mano]:checked').length; $('vi-n').textContent = n === MANO.length ? 'Todo revisado.' : `Llevas ${n} de ${MANO.length}.`; }; $('vi-mano').onchange = manoN; manoN();
@@ -322,17 +324,42 @@ function reglasViaje(s) {
   if (!demoOn) { const H = cambios(); if (H.length) R.push(['a', 'La huella de tu Tahoe', H.map(cambioT).join('; ') + '.']); }
   return {R, frio:e === 'cold'};
 }
-$('vi-go').onclick = async () => {
-  if (!link) return toast('Conecta primero el adaptador, en Estado.'); if (vals.speed > 0 && !demoOn) return toast('Hazlo estacionado.'); if (!(vals.rpm > 400)) return toast('Enciende el motor y espera unos segundos.');
-  const b = $('vi-go'); b.disabled = true; $('vi-out').innerHTML = '';
+// Puesta al día: una conexión corta para sumar km, leer la gasolina y revisar el motor.
+function ponKm(o) { store.set('odo', o); store.set('frac', 0); acc.km = 0; pOdo(); $('odo').onchange(); maint(); aceiteUi(); }
+function visKm() {
+  if (demoOn) return ''; const h = store.get('hueco', null), f = store.get('fills', [])[0], n = nivel(), de = kmv && dia(ahora(new Date(kmv.at)).slice(0, 10));
+  return `<div class="brain" id="vi-km"><h3>${!odo() ? 'Escribe tu odómetro' : kmv?.km >= 1 ? `Recorriste ${od(kmv.km)} desde el ${de}` : kmv?.km != null ? `Sin kilómetros nuevos desde el ${de}` : 'Confirma tu odómetro'}</h3>
+    <p>${kmv?.re ? 'El contador de la Tahoe se reinició, por un borrado de códigos o de batería, y esta vez no pude sumar. ' : vals.dist == null ? 'La Tahoe no entregó su contador de distancia esta vez. ' : ''}${kmv?.km != null ? 'Compara con el tablero y corrige si no coincide.' : 'Copia el número del tablero.' + (vals.dist != null ? ' Desde ahora la app suma sola lo que recorras, aunque no la lleves abierta.' : '')}</p>
+    <label for="vi-odo">Odómetro (${imperial ? 'mi' : 'km'})</label><input id="vi-odo" type="number" inputmode="numeric" min="0" max="999999" value="${odo() ? disp(odo()) : ''}">
+    <p><b>${n ? `Tanque al ${Math.round(n.p)}%, unos ${f1(n.p / 100 * Fuel.TANK)} galones.` : 'La Tahoe no entregó el nivel del tanque.'}</b> ${h ? 'Recorriste más de lo que da un tanque, así que echaste gasolina más de una vez.' : f?.est && reciente(f) ? `El sensor notó que echaste unos ${f1(f.gal)}.` : ''}</p>
+    <label for="vi-gal">${h ? 'Total de galones que echaste desde la última vez, si lo sabes' : 'Galones que echaste, si tienes el recibo'}</label><input id="vi-gal" type="number" inputmode="decimal" min="0" step="0.01">
+    <div class="actions"><button id="vi-ok">Guardar</button></div></div>`;
+}
+$('vi-out').addEventListener('click', e => {
+  if (e.target.id !== 'vi-ok') return; const o = kmIn(+$('vi-odo').value || 0, odo()), g = +$('vi-gal').value; if (!(o > 0)) return toast('Escribe el odómetro del tablero.');
+  if (o !== odo()) { ponKm(o); const n = store.get('niv', null); if (n && nivS != null) store.set('niv', {...n, odo:o}); }
+  if (g > 0) { const F = store.get('fills', []), a = JSON.stringify(F); totalV = !!store.get('hueco', null); $('f-gal').value = g; $('f-odo').value = F[0]?.est && reciente(F[0]) ? disp(o) : ''; try { $('fill').onclick(); } finally { totalV = false; } if (JSON.stringify(store.get('fills', [])) === a) return; $('vi-gal').value = ''; } else toast('Guardado.');
+  paint();
+});
+async function visita() {
+  const k = kmIn(+$('vi-pre').value || 0, odo()); if (k > 0) ponKm(k); $('vi-pre').value = '';
+  if (!link) { if (!Transports.isAndroidApp() && !Transports.hasWebBt()) return $('connect').onclick(); if (busyIo) return; visPend = true; $('vi-msg').textContent = 'Conectando…'; return $('connect').onclick(); }
+  const b = $('vi-go'), l = link, M = t => { $('vi-msg').textContent = t; }, lee = async () => { if (demoOn) return; const x = await lock(() => link === l ? l.read('fuel') : null).catch(() => null); if (x != null && link === l) { vals.fuel = x; sensor(x, Date.now()); } }; if (b.disabled) return;
+  b.disabled = true; $('vi-out').innerHTML = '';
   try {
-    const s = await escanea('Antes de viajar', (i, e, t) => { if (e === 'leyendo') $('vi-msg').textContent = `${i + 1} de ${PASOS.length}: ${PASOS[i]}${t ? '. ' + t : ''}…`; }); if (!s) return void ($('vi-msg').textContent = 'Se perdió la conexión. Repite el chequeo.');
+    M('Leyendo kilómetros y gasolina…'); for (let i = 0; i < 60 && link === l && vals.rpm == null; i++) await new Promise(r => setTimeout(r, 200));
+    if (link !== l) return M('Se perdió la conexión. Toca el botón otra vez.'); if (vals.speed > 0 && !demoOn) return M('Hazlo estacionado.'); await lee();
+    const asienta = async () => { await lee(); if (sube && Date.now() - sube.at < sube.t && !demoOn) { M('Midiendo el nivel del tanque…'); await new Promise(r => setTimeout(r, sube.t - Date.now() + sube.at + 50)); await lee(); } };
+    if (!(vals.rpm > 400)) { await asienta(); if (link !== l) return M('Se perdió la conexión. Toca el botón otra vez.'); $('vi-out').innerHTML = visKm(); return M('Kilómetros y gasolina listos. Para revisar el motor, enciéndelo y toca el botón otra vez.'); }
+    const s = await escanea('Puesta al día', (i, e, t) => { if (e === 'leyendo') M(`${i + 1} de ${PASOS.length}: ${PASOS[i]}${t ? '. ' + t : ''}…`); }); if (!s) return M('Se perdió la conexión. Toca el botón otra vez.');
+    await asienta();
     renderScan(); const {R, frio} = reglasViaje(s), o = {r:0, a:1, n:2, v:3}, p = R.some(r => r[0] === 'r') ? 'r' : R.some(r => r[0] === 'a') ? 'a' : 'v', n = R.filter(r => r[0] === 'a').length;
-    $('vi-msg').textContent = demoOn ? 'Datos simulados. No se guardó.' : 'Guardado en el historial de escaneos.';
-    $('vi-out').innerHTML = `<div class="brain"><span class="tag ${p}">${{r:'Rojo', a:'Amarillo', v:'Verde'}[p]}</span><h3>${{r:'No salgas de viaje todavía', a:`Revisa ${n === 1 ? 'este punto' : `estos ${n} puntos`} antes de salir`, v:'La app no encontró alarmas'}[p]}</h3><p>${frio ? 'El motor aún está frío: repite cuando esté caliente para juzgarlo todo.' : 'Falta lo que solo tú puedes ver: la lista de abajo.'}</p></div>`
+    M(demoOn ? 'Datos simulados. No se guardó.' : 'Listo y guardado. Si puedes, deja la Tahoe un par de minutos más en ralentí: así la app aprende cómo es su normal.');
+    $('vi-out').innerHTML = visKm() + `<div class="brain"><span class="tag ${p}">${{r:'Rojo', a:'Amarillo', v:'Verde'}[p]}</span><h3>${{r:'Atiende esto antes de manejar lejos', a:n === 1 ? 'Hay un punto por revisar' : `Hay ${n} puntos por revisar`, v:'La app no encontró alarmas'}[p]}</h3>${frio ? '<p>El motor aún está frío: repite cuando esté caliente para juzgarlo todo.</p>' : ''}</div>`
       + R.sort((x, y) => o[x[0]] - o[y[0]]).map(([c, t, d]) => `<div class="item"><div class="row"><h3>${t}</h3><span class="tag ${c}">${{r:'Grave', a:'Revisar', v:'Bien', n:'Sin juzgar'}[c]}</span></div><p>${esc(ut(d))}</p></div>`).join('');
-  } catch (e) { $('vi-msg').textContent = `El chequeo no terminó: ${e.message}`; } finally { b.disabled = false; }
-};
+  } catch (e) { M(`La revisión no terminó: ${e.message}`); } finally { b.disabled = false; }
+}
+$('vi-go').onclick = visita;
 
 /* Síntomas */
 const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -380,6 +407,7 @@ $('maint').onclick = e => {
   store.set('log', log); maint(); aceiteUi();
 };
 $('odo').oninput = e => { store.set('odo', Math.max(0, kmIn(+e.target.value || 0))); store.set('frac', 0); maint(); aceiteUi(); };
+$('odo').onchange = () => { if (link) { if (!demoOn && nivS != null && !sube) guardaNivel(nivS); return ancla(); } const b = store.get('kmb', null); if (b) store.set('kmb', odo() < Math.floor(b.o) ? null : {...b, man:Date.now()}); }; // corregido hacia abajo sin conexión: la referencia anterior ya no sirve
 const reps = () => Object.entries(store.get('rep', {})).sort((a, b) => b[1].d.localeCompare(a[1].d));
 const dia = d => { const [y, m, x] = d.split('-').map(Number); return new Date(y, m - 1, x).toLocaleDateString('es-DO', {day:'numeric', month:'short', year:'numeric'}); };
 let editing = null;
@@ -446,7 +474,7 @@ $('dlgbody').addEventListener('click', e => {
     const E0 = {}, cod = L => (Array.isArray(L) ? L : []).filter(c => /^[PCBU][0-9A-F]{4}$/.test(c)).slice(0, 40);
     for (const [id, r] of Object.entries(o.esc || {}).slice(0, 100)) if (/^[\w-]{1,60}$/.test(id) && r && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(r.d)) E0[id] = {d:r.d, c:r.c ? {s:cod(r.c.s), p:cod(r.c.p), m:cod(r.c.m)} : null, ...(typeof r.mil === 'boolean' ? {mil:r.mil} : {}), ...(Array.isArray(r.inc) ? {inc:r.inc.slice(0, 12).map(x => txt(x, 40))} : {}), v:Object.fromEntries(Object.entries(r.v || {}).filter(([k, x]) => (Experto.S[k] || k === 'speed') && Number.isFinite(x))), ...limpiaX(r.x), ...(+r.km > 0 ? {km:+r.km} : {}), ...(r.n ? {n:txt(r.n, 80)} : {})};
     const num0 = (r, K) => Object.fromEntries(K.filter(k => Number.isFinite(r[k])).map(k => [k, r[k]])), une = (k, L, id) => { const M = new Map([...L, ...store.get(k, [])].map(x => [x[id], x])); if (L.length) store.set(k, [...M.values()].sort((a, b) => b[id] - a[id]).slice(0, 60)); };
-    const F1 = (Array.isArray(o.fills) ? o.fills : []).slice(0, 60).filter(f => f && day.test(f.d) && f.odo > 0 && f.gal > 0 && f.gal <= 60 && f.price > 0).map(f => ({d:f.d, ...num0(f, ['odo', 'gal', 'price', 'niv']), ...(f.src === 's' ? {src:'s'} : {}), ...(f.est && !f.m ? {est:1} : {}), ...(f.pend ? {pend:1} : {})}));
+    const F1 = (Array.isArray(o.fills) ? o.fills : []).slice(0, 60).filter(f => f && day.test(f.d) && f.odo > 0 && f.gal > 0 && f.gal <= 60 && f.price > 0).map(f => ({d:f.d, ...num0(f, ['odo', 'gal', 'price', 'niv']), ...(f.src === 's' ? {src:'s'} : {}), ...(f.est && !f.m ? {est:1} : {}), ...(f.pend ? {pend:1} : {}), ...(f.corte ? {corte:1} : {})}));
     const T1 = (Array.isArray(o.trips) ? o.trips : []).slice(0, 60).filter(t => t && t.at > 0 && t.km > 0 && t.L >= 0).map(t => ({...num0(t, ['at', 'km', 'L', 'idle', 's', 'idleS', 'idleL', 'fastS', 'over', 'hard', 'brake', 'ect0', 'odo']), ...(t.r ? {r:txt(t.r, 40)} : {})}));
     const C0 = {}, mide = L => (Array.isArray(L) ? L : []).filter(m => m && m.at > 0 && m.v).slice(0, 6).map(m => ({at:+m.at, v:Object.fromEntries(Object.entries(m.v).filter(([k, x]) => SIG[k] && Number.isFinite(x))), ...(+m.km > 0 ? {km:+m.km} : {})}));
     for (const [id, c] of Object.entries(o.cmp || {}).slice(0, 40)) if (/^[\w-]{1,60}$/.test(id) && c?.n && c.at > 0) C0[id] = {n:txt(c.n, 80), at:+c.at, a:mide(c.a), b:mide(c.b)};
@@ -494,7 +522,7 @@ const medido = t => { const c = store.get('cal', 1), n = (x, d) => +(+x || 0).to
 function archive(t) { if (t.km > 0.5) store.set('trips', [medido(t), ...store.get('trips', [])].slice(0, 60)); }
 function saveTrip() { savedAt = Date.now(); store.set('trip', {...trip.d, end:trip.d.s ? trip.d.end || Date.now() : Date.now()}); }
 function track() {
-  sensor(vals.fuel, Date.now());
+  sensor(vals.fuel, Date.now()); if (vals.dist != null && vals.dist !== anclado) ancla();
   const r = trip.add(Date.now(), vals); if (!r || demoOn) return;
   trip.d.end = Date.now();
   // El odómetro avanza con lo que mide la app hasta que escribas el del tablero.
@@ -509,24 +537,39 @@ function flush() {
   if (nivS != null && !sube && link && !demoOn) guardaNivel(nivS);
   acc.km = acc.L = 0; saveTrip();
 }
-async function readOdo(l) { try { const v = await lock(() => l.read('odo')); if (v > 0 && link === l) { store.set('odo', Math.floor(v)); store.set('frac', 0); pOdo(); maint(); } } catch {} }
+// La computadora cuenta los km desde el último borrado de códigos aunque la app esté cerrada. Entre dos conexiones, esa diferencia es lo recorrido.
+// kmb: {d: ese contador, o: odómetro en ese momento, at}. kmv: lo que se encontró al conectar esta vez.
+let anclado = null, kmv = null;
+function ancla() { if (demoOn || !link || vals.dist == null || !odo()) return; anclado = vals.dist; store.set('kmb', {d:anclado, o:Math.round((odo() + store.get('frac', 0) + acc.km) * 100) / 100, at:Date.now()}); }
+async function readOdo(l) {
+  anclado = kmv = null; try {
+    const [v, d, f] = await lock(async () => [await l.read('odo').catch(() => null), await l.read('dist').catch(() => null), await l.read('fuel').catch(() => null)]); if (link !== l) return;
+    if (v > 0) { store.set('odo', Math.floor(v)); store.set('frac', 0); }
+    if (d != null) {
+      vals.dist = d; const b = store.get('kmb', null), o = odo() + store.get('frac', 0);
+      if (b && o) { const x = d - b.d, dias = (Date.now() - b.at) / 864e5; if (x < 0 || x > 1500 * (dias + 1)) kmv = {re:1, at:b.at}; else { kmv = {km:x, at:b.at}; if (!(v > 0) && b.o + x > o && !(Date.now() - b.man < 216e5)) { store.set('odo', Math.floor(b.o + x)); store.set('frac', (b.o + x) % 1); } } }
+      ancla();
+    }
+    pOdo(); maint(); aceiteUi(); if (f != null) { vals.fuel = f; sensor(f, Date.now()); } // después de los km: el nivel se guarda con ese odómetro
+  } catch {}
+}
 
 const dueMap = () => { const log = store.get('log', {}); return Object.fromEntries(KB.maint.map(m => [m.id, due(m, log[m.id]).o <= 1])); };
 const codesNow = () => last ? [...new Set([...last.stored, ...last.pending].map(x => x.code))] : [];
 const advice = () => Fuel.advise(trip.d, {codes:codesNow(), due:dueMap(), f:cal()});
-const realEco = () => { const r = Fuel.bomba(store.get('fills', []).slice(0, 6)); return r && !r.raro && r.err < .3 ? r : null; };
+const realEco = () => { const F = store.get('fills', []).slice(0, 6), i = F.findIndex(f => f.corte), r = Fuel.bomba(i < 0 ? F : F.slice(0, i + 1)); return r && !r.raro && r.err < .3 ? r : null; };
 /* Tanque: nivel, autonomía y ritmo de uso */
 // nivS: nivel suavizado. sube: lectura en observación antes de decidir si echaste gasolina; mientras tanto no se guarda el nivel.
 let nivS = null, sube = null, nivMin = 0, nuevoS = false, idle0 = 0, golpe = null;
 function sensor(fu, now) {
   if (!(fu > 0)) return;
-  if (nivS == null) { const raw = store.get('niv', null), a = nivel(); nuevoS = !raw; nivS = nivMin = fu; sube = demoOn ? null : {de:a ? a.p : null, m:a ? 8 + .35 * (raw.p - a.p) : 0, at:now, t:2e4}; return; }
+  if (nivS == null) { const raw = store.get('niv', null), a = nivel(); nuevoS = !raw; nivS = nivMin = fu; sube = demoOn ? null : {de:a ? a.p : null, m:a ? 8 + .35 * (raw.p - a.p) : 0, mas:a?.x < -5, at:now, t:2e4}; return; }
   nivS += (fu - nivS) * (Math.abs(fu - nivS) > 15 ? .2 : .02); if (demoOn) return; // se mueve con la gasolina: se suaviza
-  if (sube) { if (now - sube.at >= sube.t) { const s = sube; sube = null; nivMin = nivS; leido(s); } }
+  if (sube) { if (now - sube.at >= sube.t) { const s = sube; sube = null; nivMin = nivS; const n = store.get('fills', [])[0]; leido(s); guardaNivel(nivS); if (s.t === 2e4 && !$('vi-go').disabled && n === store.get('fills', [])[0]) toast(`Tanque al ${Math.round(nivS)}%${odo() ? `, guardado con ${od(odo())}` : ''}.`); } }
   else { nivMin = Math.min(nivMin, nivS); if (nivS - nivMin > 12) sube = {de:nivMin, m:8, at:now, t:6e4}; }
 }
 const reciente = f => !!f && Date.now() - new Date(f.d + 'T12:00') < 3.5 * 864e5;
-const calibra = (f, z) => { if (!z || !f.tk || [f, z].some(x => x.est || x.pend)) return null; const x = Fuel.bomba([f, z]); return x && !x.raro && x.err < .1 ? Fuel.calibrate(f.odo - z.odo, x.gal * G, f.tk) : null; };
+const calibra = (f, z) => { if (!z || !f.tk || f.corte || [f, z].some(x => x.est || x.pend)) return null; const x = Fuel.bomba([f, z]); return x && !x.raro && x.err < .1 ? Fuel.calibrate(f.odo - z.odo, x.gal * G, f.tk) : null; };
 function guardaF(F) { store.set('fills', F.slice(0, 40)); const f = calibra(F[0], F[1]); if (f) store.set('cal', f); fillsUi(); maint(); gasUi(); paint(); return f; }
 // El sensor ya se estabilizó: completa el tanqueo que esperaba el nivel, o anota solo el que falta.
 function leido(s) {
@@ -536,12 +579,17 @@ function leido(s) {
     if (f.niv != null && p < f.niv - f.gal / Fuel.TANK * 50) return; // el sensor todavía no refleja lo que echaste
     const {pend, ...r} = f; guardaF([{...r, niv:Math.round(p * 10) / 10, src:'s'}, ...F.slice(1)]); return;
   }
+  // Se recorrió más de lo que da un tanque: hubo gasolina que la app no vio. No se inventa; se pregunta el total.
+  if (s.mas && odo()) { store.set('hueco', {at:Date.now()}); store.set('subio', Date.now()); return; }
   if (dp <= s.m || !odo()) return;
-  const g = Math.round(dp / 100 * Fuel.TANK * 10) / 10, o = Math.floor(odo()), n = {d:today(), odo:o, gal:g, price:gas().price, niv:Math.round(nivS * 10) / 10, src:'s', est:1, tk:store.get('tank', {km:0, L:0})};
+  const g = Math.round(dp / 100 * Fuel.TANK * 10) / 10, o = Math.floor(odo()), n = {d:today(), odo:o, gal:g, price:gas().price, niv:Math.round(nivS * 10) / 10, src:'s', est:1, tk:store.get('tank', {km:0, L:0}), ...corta()};
   // Sin kilómetros nuevos se suma al anterior: son dos paradas en el mismo punto.
   guardaF(f && o <= f.odo ? [{...n, odo:f.odo, gal:f.gal + g, m:f}, ...F.slice(1)] : [n, ...F]);
   store.set('tank', {km:0, L:0}); store.set('subio', Date.now()); toast(`Anoté unos ${f1(g)} galones según el sensor.`);
 }
+// Marca que antes de este tanqueo faltan galones por anotar: el consumo no se calcula a través de ese hueco.
+function corta() { if (!store.get('hueco', null)) return {}; store.set('hueco', null); return totalV ? {} : {corte:1}; }
+let totalV = false;
 const viajes = () => store.get('trips', []), ESCALA = {100:'lleno', 87.5:'7/8', 75:'3/4', 62.5:'5/8', 50:'1/2', 37.5:'3/8', 25:'1/4', 12.5:'1/8'};
 function base() { // con qué consumo se calcula la autonomía, del más confiable al menos
   if (demoOn) return {kml:Fuel.eco(trip.d.km, trip.d.L) || Fuel.kml(16), t:'este viaje simulado'};
@@ -553,7 +601,7 @@ function base() { // con qué consumo se calcula la autonomía, del más confiab
 function nivel() {
   if (link && nivS != null) return {p:nivS, vivo:true};
   const n = store.get('niv', null); if (!n || demoOn) return null;
-  return {p:Math.max(0, n.p - Math.max(0, n.odo && odo() ? odo() - n.odo : 0) / base().kml / G / Fuel.TANK * 100), at:n.at};
+  const x = n.p - Math.max(0, n.odo && odo() ? odo() - n.odo : 0) / base().kml / G / Fuel.TANK * 100; return {p:Math.max(0, x), x, at:n.at};
 }
 function ritmo() {
   const ms = d => new Date(d.slice(0, 10) + 'T12:00').getTime();
@@ -602,7 +650,7 @@ function eco() {
   $('eco').innerHTML = (link ? cell('Ahora', ...now) : '') + (link || t ? cell('Este viaje', t ? f1(ev(t)) : '–', eu()) : '') + cell('En la bomba', real ? f1(ev(real.kml)) : '–', real ? `${eu()}${real.err >= .05 ? ` ±${Math.round(real.err * 100)}%` : ''}, ${real.n} ${real.n > 1 ? 'tanqueos' : 'tanqueo'}` : 'faltan tanqueos');
   const best = t || real?.kml, lo = ev(4.5), hi = ev(12), px = k => Math.min(100, Math.max(0, (ev(k) - lo) / (hi - lo) * 100)), E = Fuel.EPA, c = Fuel.kml(E.city), h = Fuel.kml(E.hwy);
   pon('ecobar', `<div class="bar" role="img" aria-label="Referencia oficial: ${f1(ev(c), 0)} en ciudad a ${f1(ev(h), 0)} en carretera ${eu()}"><i style="left:${px(c)}%;width:${px(h) - px(c)}%"></i>${best ? `<b style="left:${px(best)}%"></b>` : ''}</div><p>Oficial EPA para tu modelo: ${f1(ev(c), 0)} ${eu()} en ciudad y ${f1(ev(h), 0)} en carretera.${best ? ' La marca es tu ' + (t ? 'viaje' : 'promedio en la bomba') + '.' : ''}</p>`);
-  $('econote').textContent = d.km > 0.3 ? `${dist(d.km)} en ${Math.round(d.s / 60)} min · ${f1(d.L * cal() / G, 2)} galones · ${rd(cost(d.L * cal()))}${t && !imperial ? ` · ${f1(100 / t)} L/100 km` : ''}${Math.abs(cal() - 1) > .001 ? ' · corregido con tus tanqueos' : ' · estimado, sin calibrar'}` : 'Conecta el adaptador y maneja: el viaje se mide solo. No mires el teléfono mientras conduces.';
+  $('econote').textContent = d.km > 0.3 ? `${dist(d.km)} en ${Math.round(d.s / 60)} min · ${f1(d.L * cal() / G, 2)} galones · ${rd(cost(d.L * cal()))}${t && !imperial ? ` · ${f1(100 / t)} L/100 km` : ''}${Math.abs(cal() - 1) > .001 ? ' · corregido con tus tanqueos' : ' · estimado, sin calibrar'}` : 'No hace falta manejar con la app abierta: tu consumo sale de los kilómetros y los galones entre un tanqueo y otro.';
   if (link && l0(link) === false) $('econote').textContent = 'Tu vehículo no entrega el flujo de aire, así que no puedo medir el consumo en vivo. Usa los tanqueos.';
   tanqueUi();
   const A = advice(), hb = A.map(a => `<div class="item"><div class="row"><h3>${esc(ut(a.t))}</h3>${a.n > 0.02 && a.n < 500 ? `<span class="tag a">aprox. ${rd(cost(a.n))}</span>` : ''}</div><p>${esc(ut(a.d))}</p><p class="note">${esc(ut(a.src))}</p></div>`).join('') || `<p>${d.km > 1 ? 'Nada que corregir en este viaje.' : 'Los consejos aparecen cuando la app mide al menos un viaje.'}</p>`;
@@ -619,7 +667,7 @@ $('price').onchange = e => { const p = +e.target.value; if (p > 0) store.set('ga
 $('fill').onclick = () => {
   if (demoOn) return toast('Sal de la demostración para guardar un tanqueo real.');
   flush(); const g = +$('f-gal').value, F = store.get('fills', []), c = F[0]?.est && reciente(F[0]) ? F[0] : null, ov = +$('f-odo').value, o = ov ? kmIn(ov) : c ? c.odo : Math.floor(odo());
-  if (!(g > 0 && g <= 28)) return toast('Escribe los galones del recibo (hasta 28).');
+  const tope = totalV ? 60 : 28; if (!(g > 0 && g <= tope)) return toast(`Escribe los galones del recibo (hasta ${tope}).`);
   if (!(o > 0)) return toast('Escribe el odómetro del tablero.');
   let nf, R; // c: tanqueo que anotó el sensor y ahora se completa con el recibo
   if (c) { const {est, m, ...x} = c, junto = m && o <= m.odo; R = m && !junto ? [m, ...F.slice(1)] : F.slice(1); nf = {...x, odo:junto ? m.odo : o, gal:junto ? m.gal + g : g, price:gas().price}; }
@@ -628,23 +676,28 @@ $('fill').onclick = () => {
     R = F; nf = {d:today(), odo:o, gal:g, price:gas().price, tk:store.get('tank', {km:0, L:0}), ...(ya && n ? {niv:Math.round(n.p * 10) / 10, src:'s'} : {...(n ? {niv:Math.round(Math.min(100, n.p + g / Fuel.TANK * 100) * 10) / 10} : {}), pend:1})};
   }
   if (R[0] && nf.odo <= R[0].odo) return toast(ov ? 'El odómetro debe ser mayor que el del tanqueo anterior.' : 'Escribe el odómetro del tablero: no ha cambiado desde el tanqueo anterior.');
-  if (!c) { store.set('tank', {km:0, L:0}); if (nf.niv != null) store.set('niv', {p:nf.niv, at:Date.now(), odo:o}); nuevoS = false; }
+  if (!c) { Object.assign(nf, corta()); store.set('tank', {km:0, L:0}); if (nf.niv != null) store.set('niv', {p:nf.niv, at:Date.now(), odo:o}); nuevoS = false; }
   store.set('subio', 0);
   if (ov) { store.set('odo', o); store.set('frac', 0); pOdo(); const n = store.get('niv', null); if (n && c) store.set('niv', {...n, odo:o}); }
   $('f-gal').value = $('f-odo').value = ''; const f = guardaF([nf, ...R]);
   toast(f ? 'Guardado. La medición quedó corregida con este tanque.' : nf.pend ? 'Guardado. Leeré el nivel al conectar.' : 'Tanqueo guardado.');
 };
+// Barras de consumo: de los viajes medidos si los hay; si no, de un tanqueo a otro, que no necesita la app abierta.
+function consumoG() {
+  const T = viajes().filter(t => t.L > 0 && t.km > 1).slice(0, 8), F = store.get('fills', []), Q = F.flatMap((x, i) => { const c = F[i + 1] && !x.corte && Fuel.bomba([x, F[i + 1]]); return c && !c.raro && c.err <= .3 ? [{k:c.kml, d:new Date(x.d + 'T12:00')}] : []; }).slice(0, 8);
+  const B = (T.length > 1 ? T.map(t => ({k:t.km / t.L, d:new Date(t.at)})) : Q).reverse(), mx = Math.max(...B.map(b => b.k));
+  pon('viajesg', B.length < 2 ? '' : `<h3>Tus últimos ${B.length} ${T.length > 1 ? 'viajes' : 'tanqueos'}, en ${eu()}</h3><div class="cols">${B.map(({k, d}) => `<div><span>${f1(ev(k))}</span><div><i style="height:${(k / mx * 100).toFixed(1)}%"></i></div><small>${d.getDate()}/${d.getMonth() + 1}</small></div>`).join('')}</div>`);
+}
 function fillsUi() {
   const F = store.get('fills', []);
-  $('fills').innerHTML = F.length ? `<table><tbody>${F.slice(0, 8).map((x, i) => { const p = F[i + 1], c = p && Fuel.bomba([x, p]); return `<tr><td>${esc(x.d)}<br>${od(x.odo)}</td><td>${x.est ? `Unos ${f1(x.gal)} gal, según el sensor` : `${f1(x.gal, 2)} gal`} · ${rd(x.gal * x.price)}<br>${x.pend ? 'El nivel se lee al conectar' : `Quedó en ${ESCALA[x.niv ?? 100] || Math.round(x.niv) + '%'}`}${!c ? '' : c.raro ? '<br>Algo no cuadra: revisa el odómetro o si faltó anotar un tanqueo.' : c.err > .3 ? '<br>Muy poca gasolina gastada para calcular este tramo solo.' : `<br><b>${f1(ev(c.kml))} ${eu()}</b>${c.err >= .05 ? ` ±${Math.round(c.err * 100)}%` : ''}`}</td></tr>`; }).join('')}</tbody></table><button class="small" id="unfill">Quitar el último</button>` : '';
-  if (F.length) $('unfill').onclick = () => { store.set('fills', store.get('fills', []).slice(1)); fillsUi(); paint(); };
+  $('fills').innerHTML = F.length ? `<table><tbody>${F.slice(0, 8).map((x, i) => { const p = F[i + 1], c = p && !x.corte && Fuel.bomba([x, p]); return `<tr><td>${esc(x.d)}<br>${od(x.odo)}</td><td>${x.est ? `Unos ${f1(x.gal)} gal, según el sensor` : `${f1(x.gal, 2)} gal`} · ${rd(x.gal * x.price)}<br>${x.pend ? 'El nivel se lee al conectar' : `Quedó en ${ESCALA[x.niv ?? 100] || Math.round(x.niv) + '%'}`}${!c ? '' : c.raro ? '<br>Algo no cuadra: revisa el odómetro o si faltó anotar un tanqueo.' : c.err > .3 ? '<br>Muy poca gasolina gastada para calcular este tramo solo.' : `<br><b>${f1(ev(c.kml))} ${eu()}</b>${c.err >= .05 ? ` ±${Math.round(c.err * 100)}%` : ''}`}</td></tr>`; }).join('')}</tbody></table><button class="small" id="unfill">Quitar el último</button>` : '';
+  consumoG(); if (F.length) $('unfill').onclick = () => { store.set('fills', store.get('fills', []).slice(1)); fillsUi(); paint(); };
 }
 $('umb').onchange = e => { store.set('umb', +e.target.value); paint(); };
 $('newtrip').onclick = () => { if (demoOn) return toast('En la demostración no se guardan viajes.'); flush(); archive(trip.d); trip = new Fuel.Trip(); saveTrip(); tripsUi(); paint(); };
 function tripsUi() {
   const T = viajes(), R = rutas(), open = new Set([...document.querySelectorAll('#trips details[open]')].map(x => x.dataset.t));
-  const B = T.filter(t => t.L > 0 && t.km > 1).slice(0, 8).reverse(), mx = Math.max(...B.map(t => t.km / t.L));
-  pon('viajesg', B.length < 2 ? '' : `<h3>Tus últimos ${B.length} viajes, en ${eu()}</h3><div class="cols">${B.map(t => { const k = t.km / t.L, d = new Date(t.at); return `<div><span>${f1(ev(k))}</span><div><i style="height:${(k / mx * 100).toFixed(1)}%"></i></div><small>${d.getDate()}/${d.getMonth() + 1}</small></div>`; }).join('')}</div>`);
+  consumoG(); $('misviajes').hidden = !T.length;
   $('rutas').innerHTML = R.length ? '<h3>Tus rutas</h3><table><tbody>' + R.map(r => `<tr><td>${esc(r.r)}<br>${r.n} ${r.n > 1 ? 'viajes' : 'viaje'} de ${dist(r.km)}</td><td><b>${f1(ev(r.kml))} ${eu()}</b><br>${rd(cost(r.L))} por viaje</td></tr>`).join('') + '</tbody></table>' : '';
   $('trips').innerHTML = T.length ? T.slice(0, 15).map(t => {
     const k = t.L > 0 ? t.km / t.L : 0, m = R.find(r => r.r === t.r), H = t.s ? Fuel.habitos(t) : [], x = m && m.n > 1 && k ? (k / m.kml - 1) * 100 : null, C = R.filter(r => r.r !== t.r).sort((a, b) => Math.abs(a.km - t.km) - Math.abs(b.km - t.km)).slice(0, 3);
@@ -997,7 +1050,7 @@ function inicio() {
 }
 
 /* Secciones: cinco abajo y, dentro de algunas, sus partes arriba */
-const SEC = [['Tahoe LTZ', {tablero:'Estado', viaje:'Antes de viajar'}], ['Revisar', {avanzado:'Valores', escaner:'Códigos', sintomas:'Síntomas', comparar:'Comparar'}], ['Gasolina', {consumo:'Gasolina'}], ['Servicio', {mantenimiento:'Qué toca', aceite:'Aceite', historial:'Historial'}], ['Ayuda', {manual:'Manual', claude:'Claude', ficha:'Ficha'}]];
+const SEC = [['Tahoe LTZ', {tablero:'Estado', viaje:'Poner al día'}], ['Revisar', {avanzado:'Valores', escaner:'Códigos', sintomas:'Síntomas', comparar:'Comparar'}], ['Gasolina', {consumo:'Gasolina'}], ['Servicio', {mantenimiento:'Qué toca', aceite:'Aceite', historial:'Historial'}], ['Ayuda', {manual:'Manual', claude:'Claude', ficha:'Ficha'}]];
 const V = SEC.flatMap(s => Object.keys(s[1]));
 function actual() { const h = location.hash.slice(1); return h === 'claude' && !conIA() ? 'manual' : V.includes(h) ? h : 'tablero'; }
 function route() {

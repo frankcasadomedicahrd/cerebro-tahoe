@@ -41,7 +41,7 @@
   addEventListener('hashchange', () => antes.clear());
 
   /* Piezas que responden: la luz sigue el dedo, se inclinan un poco y se hunden al tocarlas. */
-  const R = '.card,.quick a,button,.btn', G = '.card,.quick a'; let pieza = null;
+  const R = '.card,.quick a,.cta,button,.btn', G = '.card,.quick a'; let pieza = null;
   const deja = () => { if (!pieza) return; pieza.classList.remove('luz', 'toca'); for (const p of ['--mx', '--my', '--rx', '--ry']) pieza.style.removeProperty(p); pieza = null; };
   const mueve = e => {
     const n = e.target.closest?.(R); if (n !== pieza) { deja(); if (!n || n.disabled) return; pieza = n; n.classList.add('luz'); } if (!n || quieto.matches) return;
